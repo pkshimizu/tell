@@ -9,6 +9,11 @@
 set -euo pipefail
 
 DIR="${1:?入れる先のフォルダを指定してください}"
+# Git Bash では Windows の形のパス（`D:\a\_temp` など）を POSIX の形に直す。GNU tar は `D:` を
+# ホスト名と、`\` をエスケープと解釈するため、そのままでは展開できない。
+if command -v cygpath > /dev/null; then
+  DIR="$(cygpath -u "$DIR")"
+fi
 NSIS_URL="https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%401.2.1/nsis-bundle-3.12.tar.gz"
 NSIS_SHA256="56997fdefe25e7928a1a68b4583d08b240b66cf660234053b20131a74cc082f4"
 
