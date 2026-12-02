@@ -138,6 +138,15 @@ pub fn should_check(status: &UpdateStatus) -> bool {
     )
 }
 
+/// 設定の画面の Release notes のリンクで開く版。新しい版をダウンロード中・ダウンロード済みならその版、
+/// それ以外は今の版（Electron 版の `update-card.tsx` と同じ）。
+pub fn release_notes_version<'a>(status: &'a UpdateStatus, current_version: &'a str) -> &'a str {
+    match status {
+        UpdateStatus::Downloading { version, .. } | UpdateStatus::Ready { version } => version,
+        _ => current_version,
+    }
+}
+
 /// 準備できた版について、まだ「後で」を選んでいなければ再起動を促す。
 pub fn should_prompt_restart(status: &UpdateStatus, dismissed_version: Option<&str>) -> bool {
     match status {
@@ -525,5 +534,28 @@ mod tests {
             }),
             Some(UnsupportedReason::NotInstalled)
         );
+    }
+
+    #[test]
+    fn release_notes_point_to_the_new_version_while_updating() {
+        assert_eq!(release_notes_version(&downloading(), "0.1.0"), "0.2.0");
+        assert_eq!(release_notes_version(&ready(), "0.1.0"), "0.2.0");
+        for status in [
+            UpdateStatus::Idle,
+            UpdateStatus::Checking,
+            UpdateStatus::UpToDate,
+            UpdateStatus::Error {
+                message: "x".into(),
+            },
+            UpdateStatus::Unsupported {
+                reason: UnsupportedReason::Development,
+            },
+        ] {
+            assert_eq!(
+                release_notes_version(&status, "0.1.0"),
+                "0.1.0",
+                "{status:?}"
+            );
+        }
     }
 }

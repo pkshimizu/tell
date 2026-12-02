@@ -1,7 +1,10 @@
 //! tell の Rust + Slint 版の実行ファイル。
 //!
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
-//! 別スレッドの処理と画面のつなぎ込み。PR の一覧（#218）や設定（#220）の中身は、この上に足す。
+//! 別スレッドの処理と画面のつなぎ込み。その上に、設定の画面（#220）を足している。
+//!
+//! 設定（`settings.json`）は起動のときに読み込み、[`SharedSettings`] にまとめて持つ。設定を変える
+//! 画面は、どれもそこを通して保存する。
 
 // リリースのビルドでは、Windows でコンソールのウィンドウを出さない
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -17,8 +20,11 @@ mod github_client;
 mod logging;
 #[allow(dead_code)]
 mod migration;
+mod settings_actions;
+mod settings_screen;
 #[allow(dead_code)]
 mod settings_store;
+mod shared_settings;
 mod store;
 mod system;
 #[cfg(test)]
@@ -35,11 +41,12 @@ use std::sync::Arc;
 
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use tell_core::settings::ThemeMode as CoreThemeMode;
 use tell_core::update::{UnsupportedReason, UpdateStatus};
 use tell_core::view_state::ViewState;
 
 use crate::background::{BackgroundRuntime, SlintDispatcher};
+use crate::credentials::KeyringStore;
+use crate::shared_settings::SharedSettings;
 use crate::store::Store;
 use crate::window_state::{WindowStateFile, WindowTracker};
 
@@ -61,15 +68,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .inspect_err(|error| eprintln!("ログを始められません: {error}"))
             .ok()
     });
-    // 取り込んだ設定を画面に渡すのは #218・#220 で行う
-    let _startup = match (&dirs, app_dirs::electron_dir()) {
+    let startup = match (&dirs, app_dirs::electron_dir()) {
         (Some(dirs), Some(electron_dir)) => {
             tracing::info!("設定フォルダ: {}", dirs.config.display());
             tracing::info!("ログフォルダ: {}", dirs.logs.display());
             Some(migration::load_settings(
                 &dirs.config,
                 &electron_dir,
-                &credentials::KeyringStore,
+                &KeyringStore,
             ))
         }
         _ => {
@@ -78,13 +84,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    // 設定はアプリの中でここだけに持つ（設定フォルダが分からなければ、既定の値で保存しない）
+    let shared_settings = match startup {
+        Some(startup) => SharedSettings::new(startup.settings, Some(startup.store)),
+        None => SharedSettings::new(Default::default(), None),
+    };
+
     let ui = AppWindow::new()?;
     let app = ui.global::<AppState>();
     app.set_version(env!("CARGO_PKG_VERSION").into());
     // macOS ではシステムのメニューバーに出す。Windows では出さない（Electron 版の autoHideMenuBar と同じ）
     app.set_show_menu_bar(cfg!(target_os = "macos"));
 
-    // 画面の状態。テーマは settings.json（#216）、更新の状態は Velopack（#219）からまだ読まない
+    // 画面の状態。テーマは settings.json から読む。更新の状態は Velopack（#219）からまだ読まない
     let debug_enabled = cfg!(debug_assertions);
     let update = if debug_enabled {
         UpdateStatus::Unsupported {
@@ -95,14 +107,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let store = Store::new(
         &ui,
-        ViewState::new(debug_enabled, CoreThemeMode::System, update),
+        ViewState::new(
+            debug_enabled,
+            shared_settings.read(|settings| settings.theme),
+            update,
+        ),
     );
-    store::install(&ui, &store);
+    store::install(&ui, &store, &shared_settings);
 
     // 別スレッドの処理
     let runtime = BackgroundRuntime::new(Arc::new(SlintDispatcher))?;
     avatar::install(&ui, runtime.handle());
     system::install(&ui);
+    let _settings_screen = settings_screen::install(
+        &ui,
+        Rc::clone(&shared_settings),
+        Arc::new(KeyringStore),
+        runtime.handle(),
+    );
 
     // ウィンドウの位置とサイズ
     let window_file = dirs.as_ref().map(|dirs| WindowStateFile::new(&dirs.config));
