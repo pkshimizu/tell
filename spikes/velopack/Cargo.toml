@@ -1,0 +1,19 @@
+# Velopack のパッケージ作り・署名・更新を確かめるための試作（#228 / #211）。
+# 本番のコードではない。#223 で spikes/ ごと消す。
+# リポジトリのルートに Cargo の workspace ができても巻き込まれないよう、単独の workspace にする。
+[workspace]
+
+[package]
+name = "tell"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[dependencies]
+slint = "1.19.1"
+# file-logging / public-utils: 更新の経過（差分を使ったか）を Velopack のログのファイルで確かめるため。
+velopack = { version = "1.2.161", features = ["file-logging", "public-utils"] }
+
+[profile.release]
+strip = true
