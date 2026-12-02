@@ -185,9 +185,10 @@ the tag, the GitHub Release and the uploads are created automatically.
    on a `release/v{version}` branch and opens a pull request labeled `release`, with a preview of
    the release notes. It refuses to run while the current version is not published yet, while
    another release pull request is open, or when the next version already has a release.
-2. **Merge the release pull request.** `main` requires pull requests and the last push is made by
-   the bot, so approve the pull request yourself and merge it. Use the administrator bypass only when
-   you cannot approve it.
+2. **Merge the release pull request.** `main` requires the CI check (`check`) to pass, but it does
+   not run on the release pull request (see the notes below). The pull request only changes the
+   version, so merge it with the administrator bypass. Merge release pull requests yourself: Tasuki
+   does not merge them (`docs/CONTEXT.md`).
 3. **Wait for the Release workflow.** On the merge it creates a **draft** release `v{version}`,
    builds Windows and macOS, verifies the artifacts (signature, notarization, update files),
    uploads them and then publishes the release. The release is marked as Latest only when it is
@@ -197,6 +198,9 @@ Notes:
 
 - Pull requests created with `GITHUB_TOKEN` do not trigger `pull_request` workflows, so no checks run
   on the release pull request. It only changes the version, so merge it without waiting for checks.
+- `main` is protected by the ruleset "default branch rules": pull requests are required, the CI check
+  `check` (`.github/workflows/ci.yml`) must pass, and review conversations must be resolved. Approvals
+  are not required, so Tasuki can merge its own pull requests once CI passes.
 - **Do not publish or edit the draft in the GitHub UI while the workflow is running.** The upload
   job refuses to touch a draft that was published or retargeted in the meantime.
 - **Avoid publishing a release manually.** Publishing moves Latest immediately, and in-app updates
