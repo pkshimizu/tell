@@ -84,8 +84,22 @@ Invoke-Checked $Vpk @(
   '--outputDir', $OutputDir
 )
 $Setup = Join-Path $OutputDir $SetupName
-foreach ($Path in @($Setup, (Join-Path $OutputDir "releases.$Channel.json"), (Join-Path $OutputDir "$PackId-$Version-$Channel-full.nupkg"))) {
+# nupkg などのファイル名は vpk が決める（チャンネル名が付かないこともある）ので、
+# vpk が書く assets.{channel}.json から読んで確かめる。
+$AssetsPath = Join-Path $OutputDir "assets.$Channel.json"
+foreach ($Path in @($Setup, $AssetsPath, (Join-Path $OutputDir "releases.$Channel.json"))) {
   Assert-File $Path
+}
+$Assets = Get-Content -Raw -Encoding utf8 $AssetsPath | ConvertFrom-Json
+foreach ($Type in @('Installer', 'Full')) {
+  $Asset = @($Assets | Where-Object { $_.Type -eq $Type })
+  if ($Asset.Count -eq 0) {
+    Get-ChildItem $OutputDir | Format-Table Name, Length
+    throw "assets.$Channel.json に $Type がありません"
+  }
+  foreach ($Item in $Asset) {
+    Assert-File (Join-Path $OutputDir $Item.RelativeFileName)
+  }
 }
 
 Write-Host "==> ブリッジ用インストーラー（$BridgeName）"

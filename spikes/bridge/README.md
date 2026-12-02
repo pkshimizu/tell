@@ -146,10 +146,10 @@ Actions の「Spike (Bridge)」→「Run workflow」で、main を選び、次�
 
 artifact が 3 つできる（7 日で消える）。
 
-| artifact           | 中身                                                                                                                                                                                                                                |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `electron-windows` | 試験用の Electron 版のインストーラー `tell-0.0.1-win-setup.exe`（どちらの回も同じもの）                                                                                                                                             |
-| `bridge-windows`   | Velopack のファイル（`tell-win-Setup.exe`・`tell-{版}-win-full.nupkg`・`releases.win.json` など）、ブリッジ用インストーラー `tell-{版}-bridge-win-setup.exe`、それを指す `latest.yml`、Setup.exe をそのまま指す `direct/latest.yml` |
+| artifact           | 中身                                                                                                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `electron-windows` | 試験用の Electron 版のインストーラー `tell-0.0.1-win-setup.exe`（どちらの回も同じもの）                                                                                                                                                                             |
+| `bridge-windows`   | Velopack のファイル（`tell-win-Setup.exe`・更新用の `*-full.nupkg`（名前は `assets.win.json` に載る）・`releases.win.json` など）、ブリッジ用インストーラー `tell-{版}-bridge-win-setup.exe`、それを指す `latest.yml`、Setup.exe をそのまま指す `direct/latest.yml` |
 
 ```sh
 mkdir -p ~/tell-bridge/0.0.2 && cd ~/tell-bridge/0.0.2
