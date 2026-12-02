@@ -1,0 +1,36 @@
+// リンク。クリックすると url を既定のブラウザで開く（Actions.open-url）。
+// url が空なら clicked だけを呼ぶ（画面の中の移動などに使う）。
+import { Theme } from "../theme.slint";
+import { Actions } from "actions.slint";
+import { TextVariant } from "text.slint";
+
+export component TLink {
+    in property <string> text;
+    in property <string> url;
+    in property <TextVariant> variant: TextVariant.body;
+    callback clicked;
+
+    HorizontalLayout {
+        label := Text {
+            text: root.text;
+            // Slint の Text には下線が無いため、マウスを載せたときに色を変える
+            color: touch.has-hover ? Theme.primary.darker(0.25) : Theme.primary;
+            font-size: root.variant == TextVariant.caption ? Theme.caption-size
+                : root.variant == TextVariant.subtitle ? Theme.subtitle-size
+                : root.variant == TextVariant.title ? Theme.title-size
+                : Theme.font-size;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if root.url != "" {
+                Actions.open-url(root.url);
+            }
+            root.clicked();
+        }
+    }
+}

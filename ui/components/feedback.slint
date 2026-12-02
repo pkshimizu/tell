@@ -1,0 +1,168 @@
+// 知らせる部品: モーダル、トースト、進捗バー、スピナー。
+import { ProgressIndicator, Spinner } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { TIcon, IconKind } from "icon.slint";
+
+// モーダルのダイアログ。ウィンドウ全体を幕で覆い、外側のクリックでは閉じない。
+// 中身は @children で渡す。開くときは show()、閉じるときは close() を呼ぶ。
+//
+// PopupWindow の中の要素へは外から関数を呼べない（Slint の制約）。中の入力欄の値は、プロパティの
+// 双方向の束縛（<=>）でダイアログの外に出す。
+export component TDialog {
+    in property <string> title;
+    in property <length> dialog-width: 480px;
+    // 覆う範囲（ウィンドウの大きさを渡す）
+    in property <length> overlay-width;
+    in property <length> overlay-height;
+
+    popup := PopupWindow {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.overlay-width;
+        height: root.overlay-height;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: Theme.backdrop;
+            // 下の画面へのクリックを止める
+            TouchArea { }
+        }
+
+        Rectangle {
+            width: min(root.dialog-width, root.overlay-width - 32px);
+            height: content.preferred-height;
+            background: Theme.paper;
+            border-radius: 8px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: Theme.shadow;
+
+            content := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                if root.title != "": Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: Theme.title-size;
+                    font-weight: 600;
+                }
+
+                @children
+            }
+        }
+    }
+
+    public function show() {
+        popup.show();
+    }
+
+    public function close() {
+        popup.close();
+    }
+}
+
+// トーストの種類（MUI の Alert の severity）。
+export enum ToastSeverity { success, info, warning, error }
+
+// 画面の左下に出て、数秒で消えるトースト。
+// shown を true にすると出る。serial を変えると、消えるまでの時間を数え直す。
+export component TToast {
+    in property <string> text;
+    in property <ToastSeverity> severity: ToastSeverity.info;
+    in property <bool> shown;
+    in property <int> serial;
+    in property <duration> duration: 5s;
+    // 時間がたった、または × を押した
+    callback closed();
+
+    property <color> tint: root.severity == ToastSeverity.success ? Theme.success
+        : root.severity == ToastSeverity.warning ? Theme.warning
+        : root.severity == ToastSeverity.error ? Theme.error
+        : Theme.info;
+
+    width: bubble.preferred-width;
+    height: bubble.preferred-height;
+    visible: self.opacity > 0;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 200ms; }
+
+    bubble := Rectangle {
+        background: root.tint;
+        border-radius: Theme.radius;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow;
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 8px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 12px;
+            Text {
+                text: root.text;
+                color: Theme.on-primary;
+                font-size: Theme.font-size;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                TIcon {
+                    kind: IconKind.close;
+                    size: 18px;
+                    color: Theme.on-primary;
+                }
+
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        timer.running = false;
+                        root.closed();
+                    }
+                }
+            }
+        }
+    }
+
+    changed serial => {
+        timer.running = false;
+        timer.running = root.shown;
+    }
+    changed shown => {
+        timer.running = root.shown;
+    }
+    timer := Timer {
+        interval: root.duration;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.closed();
+        }
+    }
+}
+
+// 進捗バー。indeterminate なら、進み具合が分からないときの動きにする。
+export component TLinearProgress {
+    in property <float> progress;
+    in property <bool> indeterminate: false;
+
+    HorizontalLayout {
+        ProgressIndicator {
+            progress: root.progress;
+            indeterminate: root.indeterminate;
+        }
+    }
+}
+
+// 回るスピナー（読み込み中）。
+export component TSpinner {
+    in property <length> size: 24px;
+
+    width: root.size;
+    height: root.size;
+    Spinner {
+        width: root.size;
+        height: root.size;
+        indeterminate: true;
+    }
+}

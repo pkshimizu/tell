@@ -8,4 +8,5 @@ pub mod electron_config;
 pub mod github;
 pub mod settings;
 pub mod update;
+pub mod view_state;
 pub mod window_state;

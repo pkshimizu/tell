@@ -1,0 +1,66 @@
+// Rust（crates/tell-app の store.rs）と画面をつなぐ global。
+//
+// Rust からは文言ではなく「種類 + 値」を渡し、文言はここで @tr() にする（#132 の翻訳のため）。
+import { ThemeMode } from "theme.slint";
+import { ToastSeverity } from "components/feedback.slint";
+
+// サイドバーで切り替える画面。tell-core の view_state::Screen と同じ並び。
+export enum Screen { home, settings, debug }
+
+export global AppState {
+    in property <Screen> screen: Screen.home;
+    // 開発ビルドか（Debug の画面を出すか）
+    in property <bool> debug-enabled;
+    in property <string> version;
+    // 再起動すれば更新できるか（サイドバーに Update のボタンを出す）
+    in property <bool> update-ready;
+    in property <ThemeMode> theme-mode: ThemeMode.system;
+    // macOS ではメニューをシステムのメニューバーに出す
+    in property <bool> show-menu-bar;
+
+    callback navigate(screen: Screen);
+    callback select-theme(mode: ThemeMode);
+    callback quit();
+}
+
+// トーストの種類。Rust はこれと値（URL など）を渡す。
+export enum ToastKind { copied, copy-failed, open-url-failed }
+
+export global ToastState {
+    out property <ToastKind> kind;
+    out property <string> value;
+    out property <bool> shown;
+    // 同じトーストが続いても、消えるまでの時間を数え直すための番号
+    out property <int> serial;
+
+    public function show(new-kind: ToastKind, new-value: string) {
+        kind = new-kind;
+        value = new-value;
+        shown = true;
+        serial += 1;
+    }
+
+    public function hide() {
+        shown = false;
+    }
+}
+
+// 種類 + 値から文言を作る。
+export global Messages {
+    public pure function toast-text(kind: ToastKind, value: string) -> string {
+        if kind == ToastKind.copied {
+            return @tr("Copied to clipboard");
+        }
+        if kind == ToastKind.copy-failed {
+            return @tr("Failed to copy to clipboard: {}", value);
+        }
+        return @tr("Failed to open the link: {}", value);
+    }
+
+    public pure function toast-severity(kind: ToastKind) -> ToastSeverity {
+        if kind == ToastKind.copied {
+            return ToastSeverity.success;
+        }
+        return ToastSeverity.error;
+    }
+}

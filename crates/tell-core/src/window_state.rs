@@ -8,6 +8,10 @@
 //! - 移したあとも画面に十分に出ていなければ（小さすぎる・はみ出している）、主ディスプレイの中央に置く
 //!
 //! ディスプレイの一覧とウィンドウの状態は、呼び出し側（tell-app）が Slint / winit から取って渡す。
+//!
+//! 座標と大きさの単位は、OS のデスクトップ全体で 1 つにそろった座標（macOS は論理ピクセル＝ポイント、
+//! Windows は物理ピクセル）。ディスプレイの一覧・保存する状態・しきい値（`MIN_VALID_WIDTH` など）は
+//! すべてこの単位で扱う。変換は tell-app の `window_state` で行う。
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +76,8 @@ pub struct SavedDisplay {
 }
 
 /// 保存するウィンドウの状態（`settings.json` の `window`）。
+///
+/// 位置と大きさの単位は、モジュールの説明のとおり macOS は論理ピクセル、Windows は物理ピクセル。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowState {
     /// 位置。無いときは OS に任せる

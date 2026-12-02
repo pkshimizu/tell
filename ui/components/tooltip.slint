@@ -1,0 +1,40 @@
+// ツールチップ。マウスを載せると、少し待ってから近くに出る（Slint の Tooltip を使う）。
+//
+// Tooltip の text は styled-text で、`*` や `_` が書式になってしまうため、文言は子要素の Text で
+// そのまま出す。
+import { Theme } from "../theme.slint";
+
+// ツールチップの中身。ボタンなど、ほかの部品の Tooltip の中で使う。
+export component TooltipBubble inherits Rectangle {
+    in property <string> text;
+
+    background: Theme.tooltip-background;
+    border-radius: Theme.radius;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        Text {
+            text: root.text;
+            color: Theme.tooltip-text;
+            font-size: Theme.caption-size;
+        }
+    }
+}
+
+// 中に置いたものにツールチップを付ける。tooltip が空なら出さない。
+export component TTooltip {
+    in property <string> tooltip;
+
+    HorizontalLayout {
+        @children
+    }
+
+    if root.tooltip != "": Tooltip {
+        TooltipBubble {
+            text: root.tooltip;
+        }
+    }
+}

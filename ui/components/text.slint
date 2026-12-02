@@ -1,0 +1,51 @@
+// 文字。大きさ（variant）と色の種類（tone）をテーマから選ぶ。
+import { Theme } from "../theme.slint";
+
+export enum TextVariant { body, caption, subtitle, title }
+
+export enum TextTone { normal, secondary, disabled, primary, success, warning, error, info, critical }
+
+// tone の色。ほかの部品（リンク・トーストなど）からも使う。
+export global Tones {
+    public pure function color(tone: TextTone) -> color {
+        if tone == TextTone.secondary {
+            return Theme.text-secondary;
+        }
+        if tone == TextTone.disabled {
+            return Theme.text-disabled;
+        }
+        if tone == TextTone.primary {
+            return Theme.primary;
+        }
+        if tone == TextTone.success {
+            return Theme.success;
+        }
+        if tone == TextTone.warning {
+            return Theme.warning;
+        }
+        if tone == TextTone.error {
+            return Theme.error;
+        }
+        if tone == TextTone.info {
+            return Theme.info;
+        }
+        if tone == TextTone.critical {
+            return Theme.critical;
+        }
+        return Theme.text;
+    }
+}
+
+export component TText inherits Text {
+    in property <TextVariant> variant: TextVariant.body;
+    in property <TextTone> tone: TextTone.normal;
+
+    color: Tones.color(root.tone);
+    font-size: root.variant == TextVariant.caption ? Theme.caption-size
+        : root.variant == TextVariant.subtitle ? Theme.subtitle-size
+        : root.variant == TextVariant.title ? Theme.title-size
+        : Theme.font-size;
+    font-weight: root.variant == TextVariant.title || root.variant == TextVariant.subtitle ? 600 : 400;
+    vertical-alignment: center;
+    overflow: elide;
+}
