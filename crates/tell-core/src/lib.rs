@@ -4,3 +4,4 @@
 //! 引数で渡す。
 
 pub mod app_dirs;
+pub mod github;

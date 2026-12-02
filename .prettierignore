@@ -5,3 +5,5 @@ LICENSE.md
 tsconfig.json
 tsconfig.*.json
 src/renderer/routeTree.gen.ts
+# 応答・クエリのテストデータは、取ったままの形で置く（tell-core のテストで文字列を比べる）
+crates/*/testdata

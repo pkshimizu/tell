@@ -19,6 +19,9 @@ slint = "1.19.1"
 slint-build = "1.19.1"
 directories = "6"
 winresource = "0.1"
+serde = { version = "1", features = ["derive"] }
+# preserve_order: GraphQL の応答のキー（repo_0, repo_1, ...）を応答の順のまま回すため
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [workspace.lints.rust]
 # forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない

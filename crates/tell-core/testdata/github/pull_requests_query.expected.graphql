@@ -1,0 +1,186 @@
+
+      query GetPullRequests {
+        
+        repo_0: repository(owner: "octo-org", name: "alpha") {
+          name
+          url
+          owner {
+            login
+            url
+            avatarUrl
+          }
+          pullRequests(states: [OPEN], first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+            nodes {
+              id
+              number
+              title
+              url
+              createdAt
+              updatedAt
+              baseRefName
+              headRefName
+
+              author {
+                login
+                url
+                avatarUrl
+              }
+
+              assignees(first: 10) {
+                nodes {
+                  login
+                  url
+                  avatarUrl
+                }
+              }
+
+              reviewRequests(first: 10) {
+                nodes {
+                  requestedReviewer {
+                    ... on User {
+                      login
+                      url
+                      avatarUrl
+                    }
+                    ... on Team {
+                      name
+                      url
+                      avatarUrl
+                    }
+                  }
+                }
+              }
+
+              reviews(first: 100) {
+                nodes {
+                  author {
+                    login
+                    url
+                    avatarUrl
+                  }
+                  state
+                  body
+                }
+              }
+
+              commits(last: 1) {
+                nodes {
+                  commit {
+                    statusCheckRollup {
+                      state
+                      contexts(first: 50) {
+                        nodes {
+                          ... on CheckRun {
+                            __typename
+                            name
+                            status
+                            conclusion
+                          }
+                          ... on StatusContext {
+                            __typename
+                            context
+                            state
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      
+
+        repo_1: repository(owner: "octocat", name: "hello-world") {
+          name
+          url
+          owner {
+            login
+            url
+            avatarUrl
+          }
+          pullRequests(states: [OPEN], first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+            nodes {
+              id
+              number
+              title
+              url
+              createdAt
+              updatedAt
+              baseRefName
+              headRefName
+
+              author {
+                login
+                url
+                avatarUrl
+              }
+
+              assignees(first: 10) {
+                nodes {
+                  login
+                  url
+                  avatarUrl
+                }
+              }
+
+              reviewRequests(first: 10) {
+                nodes {
+                  requestedReviewer {
+                    ... on User {
+                      login
+                      url
+                      avatarUrl
+                    }
+                    ... on Team {
+                      name
+                      url
+                      avatarUrl
+                    }
+                  }
+                }
+              }
+
+              reviews(first: 100) {
+                nodes {
+                  author {
+                    login
+                    url
+                    avatarUrl
+                  }
+                  state
+                  body
+                }
+              }
+
+              commits(last: 1) {
+                nodes {
+                  commit {
+                    statusCheckRollup {
+                      state
+                      contexts(first: 50) {
+                        nodes {
+                          ... on CheckRun {
+                            __typename
+                            name
+                            status
+                            conclusion
+                          }
+                          ... on StatusContext {
+                            __typename
+                            context
+                            state
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      
+      }
+    

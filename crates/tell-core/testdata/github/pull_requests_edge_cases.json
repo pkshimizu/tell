@@ -1,0 +1,387 @@
+{
+  "data": {
+    "repo_0": {
+      "name": "edge-repo",
+      "url": "https://github.com/example-org/edge-repo",
+      "owner": {
+        "login": "example-org",
+        "url": "https://github.com/example-org",
+        "avatarUrl": null
+      },
+      "pullRequests": {
+        "nodes": [
+          {
+            "id": "PR_edge_1",
+            "number": 1,
+            "title": "レビューの集約",
+            "url": "https://github.com/example-org/edge-repo/pull/1",
+            "createdAt": "2026-11-01T00:00:00Z",
+            "updatedAt": "2026-11-02T00:00:00Z",
+            "baseRefName": "main",
+            "headRefName": "feature-1",
+            "author": {
+              "login": "user-1",
+              "url": "https://github.com/user-1",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "user-2",
+                  "url": "https://github.com/user-2",
+                  "avatarUrl": null
+                }
+              ]
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "name": "example-team",
+                    "url": "https://github.com/orgs/example-org/teams/example-team",
+                    "avatarUrl": null
+                  }
+                },
+                {
+                  "requestedReviewer": {
+                    "login": "user-3",
+                    "url": "https://github.com/user-3",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+                  }
+                },
+                {
+                  "requestedReviewer": {
+                    "login": "user-8",
+                    "url": "https://github.com/user-8",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4"
+                  }
+                },
+                null,
+                { "requestedReviewer": null }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "user-3",
+                    "url": "https://github.com/user-3",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+                  },
+                  "state": "APPROVED",
+                  "body": "LGTM"
+                },
+                {
+                  "author": {
+                    "login": "user-3",
+                    "url": "https://github.com/user-3",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": "追加のコメント"
+                },
+                {
+                  "author": {
+                    "login": "user-3",
+                    "url": "https://github.com/user-3",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+                  },
+                  "state": "CHANGES_REQUESTED",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-4",
+                    "url": "https://github.com/user-4",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": "質問です"
+                },
+                {
+                  "author": {
+                    "login": "user-4",
+                    "url": "https://github.com/user-4",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4"
+                  },
+                  "state": "CHANGES_REQUESTED",
+                  "body": "直してください"
+                },
+                {
+                  "author": {
+                    "login": "user-4",
+                    "url": "https://github.com/user-4",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-5",
+                    "url": "https://github.com/user-5",
+                    "avatarUrl": null
+                  },
+                  "state": "DISMISSED",
+                  "body": "取り下げ"
+                },
+                {
+                  "author": {
+                    "login": "user-5",
+                    "url": "https://github.com/user-5",
+                    "avatarUrl": null
+                  },
+                  "state": "PENDING",
+                  "body": null
+                },
+                {
+                  "author": {
+                    "login": "user-6",
+                    "url": "https://github.com/user-6",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1006?v=4"
+                  },
+                  "state": "PENDING",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-6",
+                    "url": "https://github.com/user-6",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1006?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": "あとから"
+                },
+                {
+                  "author": {
+                    "login": "user-8",
+                    "url": "https://github.com/user-8",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4"
+                  },
+                  "state": "PENDING",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-8",
+                    "url": "https://github.com/user-8",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4"
+                  },
+                  "state": "DISMISSED",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-7",
+                    "url": "https://github.com/user-7",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1007?v=4"
+                  },
+                  "state": "SOMETHING_NEW",
+                  "body": "未知の状態"
+                },
+                {
+                  "author": null,
+                  "state": "APPROVED",
+                  "body": "退会したユーザー"
+                },
+                null
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "ERROR",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/success",
+                            "state": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/failure",
+                            "state": "FAILURE"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/error",
+                            "state": "ERROR"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/pending",
+                            "state": "PENDING"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/expected",
+                            "state": "EXPECTED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "build",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "lint",
+                            "status": "QUEUED",
+                            "conclusion": null
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "test",
+                            "status": "COMPLETED",
+                            "conclusion": "TIMED_OUT"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "deploy",
+                            "status": "COMPLETED",
+                            "conclusion": "ACTION_REQUIRED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "docs",
+                            "status": "COMPLETED",
+                            "conclusion": "SKIPPED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "approval",
+                            "status": "WAITING",
+                            "conclusion": null
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "boot",
+                            "status": "COMPLETED",
+                            "conclusion": "STARTUP_FAILURE"
+                          },
+                          {},
+                          null
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          null,
+          {
+            "id": "PR_edge_2",
+            "number": 2,
+            "title": "欠けた値",
+            "url": "https://github.com/example-org/edge-repo/pull/2",
+            "createdAt": "2026-11-03T00:00:00Z",
+            "updatedAt": "2026-11-04T00:00:00Z",
+            "baseRefName": "main",
+            "headRefName": "feature-2",
+            "author": null,
+            "assignees": { "nodes": [] },
+            "reviewRequests": { "nodes": [] },
+            "reviews": { "nodes": [] },
+            "commits": {
+              "nodes": [{ "commit": { "statusCheckRollup": null } }]
+            }
+          },
+          {
+            "id": "PR_edge_3",
+            "number": 3,
+            "title": "rollup が EXPECTED",
+            "url": "https://github.com/example-org/edge-repo/pull/3",
+            "createdAt": "2026-11-05T00:00:00Z",
+            "updatedAt": "2026-11-06T00:00:00Z",
+            "baseRefName": "feature-1",
+            "headRefName": "feature-3",
+            "author": {
+              "login": "user-1",
+              "url": "https://github.com/user-1",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+            },
+            "assignees": { "nodes": [] },
+            "reviewRequests": { "nodes": [] },
+            "reviews": { "nodes": [] },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "EXPECTED",
+                      "contexts": { "nodes": [] }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_edge_4",
+            "number": 4,
+            "title": "rollup が未知の状態で contexts が無い",
+            "url": "https://github.com/example-org/edge-repo/pull/4",
+            "createdAt": "2026-11-07T00:00:00Z",
+            "updatedAt": "2026-11-08T00:00:00Z",
+            "baseRefName": "main",
+            "headRefName": "feature-4",
+            "author": {
+              "login": "user-2",
+              "url": "https://github.com/user-2",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+            },
+            "assignees": { "nodes": [] },
+            "reviewRequests": { "nodes": [] },
+            "reviews": { "nodes": [] },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SOMETHING_NEW",
+                      "contexts": null
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_edge_5",
+            "number": 5,
+            "title": "コミットが無い",
+            "url": "https://github.com/example-org/edge-repo/pull/5",
+            "createdAt": "2026-11-09T00:00:00Z",
+            "updatedAt": "2026-11-10T00:00:00Z",
+            "baseRefName": "main",
+            "headRefName": "feature-5",
+            "author": {
+              "login": "user-2",
+              "url": "https://github.com/user-2",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+            },
+            "assignees": null,
+            "reviewRequests": null,
+            "reviews": null,
+            "commits": { "nodes": [] }
+          }
+        ]
+      }
+    },
+    "repo_1": null,
+    "repo_2": {
+      "name": "empty-repo",
+      "url": "https://github.com/example-org/empty-repo",
+      "owner": {
+        "login": "example-org",
+        "url": "https://github.com/example-org",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+      },
+      "pullRequests": { "nodes": [] }
+    }
+  }
+}
