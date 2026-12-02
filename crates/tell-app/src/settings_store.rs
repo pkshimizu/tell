@@ -7,7 +7,8 @@
 //!   ファイルが残る）
 //! - 読み込みに失敗したとき（知らない値・範囲外の値・項目の欠け・JSON として読めない）: 元のファイルを
 //!   `settings.json.broken-{日時}` に写して残し、`tell_core::settings_recovery` で項目ごとに読み直す。
-//!   失敗はログに記録する。写せなかったときは、元のファイルを上書きしないよう、保存を止める
+//!   失敗はログに記録する。写せたら、読み直した値をすぐに保存する（次の起動で退避を繰り返さない）。
+//!   写せなかったときは、元のファイルを上書きしないよう、保存を止める
 //! - ファイルを読めないとき（権限など）: 既定の値で動かし、保存を止める（元のファイルを上書きしない）
 
 use std::fs::{self, File};
@@ -127,6 +128,15 @@ impl SettingsStore {
         for issue in &issues {
             tracing::error!("settings.json: dropped {issue}");
         }
+        // 退避できたら、読み直した値をすぐに保存する（次の起動で退避とログを繰り返さないため）
+        if backup.is_some()
+            && let Err(save_error) = self.save(&settings)
+        {
+            tracing::error!(
+                "Failed to save the recovered settings to {}: {save_error}",
+                self.path.display()
+            );
+        }
         (settings, LoadStatus::Recovered { backup, issues })
     }
 
@@ -177,6 +187,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_logs::Logs;
 
     fn settings_with_repository() -> Settings {
         let mut settings = Settings {
@@ -321,6 +332,50 @@ mod tests {
         assert_eq!(fs::read_to_string(&backup).unwrap(), BROKEN);
         let mut store = SettingsStore::new(dir.path());
         assert_eq!(store.load(), (settings, LoadStatus::Loaded));
+    }
+
+    #[test]
+    fn broken_file_is_backed_up_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(SETTINGS_FILE), BROKEN).unwrap();
+        let (settings, _) = SettingsStore::new(dir.path()).load_with_timestamp("T1");
+
+        // 読み直した値はすぐに保存されるので、2 回目は退避もログも無くそのまま読める
+        let logs = Logs::default();
+        logs.capture();
+        let mut store = SettingsStore::new(dir.path());
+        assert_eq!(
+            store.load_with_timestamp("T2"),
+            (settings, LoadStatus::Loaded)
+        );
+        assert_eq!(
+            file_names(dir.path()),
+            [SETTINGS_FILE, "settings.json.broken-T1"]
+        );
+        assert_eq!(logs.text(), "");
+    }
+
+    #[test]
+    fn broken_file_is_logged_with_the_backup_path() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(SETTINGS_FILE), BROKEN).unwrap();
+        let logs = Logs::default();
+        logs.capture();
+        SettingsStore::new(dir.path()).load_with_timestamp("T1");
+
+        let text = logs.text();
+        let line = |needle: &str| {
+            text.lines()
+                .find(|line| line.contains(needle))
+                .unwrap_or_else(|| panic!("{needle} が無い: {text}"))
+                .to_owned()
+        };
+        assert!(line("Failed to parse").contains("ERROR"), "{text}");
+        let backup = dir.path().join("settings.json.broken-T1");
+        let kept = line("Kept the original settings as");
+        assert!(kept.contains("ERROR"), "{kept}");
+        assert!(kept.contains(&backup.display().to_string()), "{kept}");
+        assert!(line("settings.json: dropped").contains("ERROR"), "{text}");
     }
 
     #[test]

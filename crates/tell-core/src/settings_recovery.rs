@@ -12,8 +12,9 @@
 //! - Electron 版の取り込みの記録: 項目があれば、形が崩れていても取り込み済みとして残す（取り込みを
 //!   繰り返さないため）
 //!
-//! 取り出せなかった項目は [`RecoveredSettings::issues`] に記録する（ログに出すため。値そのものは
-//! 入れない）。ファイルの退避は呼び出し側（tell-app）が行う。
+//! 取り出せなかった項目は [`RecoveredSettings::issues`] に記録する（ログに出すため）。理由には serde の
+//! エラーの文言をそのまま入れるので、``unknown variant `purple` `` のように値を含むことがある
+//! （`settings.json` に PAT は無い）。ファイルの退避は呼び出し側（tell-app）が行う。
 
 use std::fmt;
 

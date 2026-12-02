@@ -218,7 +218,10 @@ impl GitHubClient {
                 Some(error) => Err(error),
                 None => response::parse_pull_requests(&reply.body),
             };
-        if let Err(error) = &result {
+        // 4xx・5xx は send の log_response で記録済み
+        if let Err(error) = &result
+            && reply.status < 400
+        {
             log_failure(ApiKind::GraphQl, &Method::POST, &url, error);
         }
         result
@@ -254,7 +257,10 @@ impl GitHubClient {
                 Some(error) => Err(error),
                 None => parse(&reply.body),
             };
-        if let Err(error) = &result {
+        // 4xx・5xx は send の log_response で記録済み
+        if let Err(error) = &result
+            && reply.status < 400
+        {
             log_failure(ApiKind::Rest, &Method::GET, &url, error);
         }
         result
@@ -468,12 +474,10 @@ fn log_failure(kind: ApiKind, method: &Method, url: &str, error: &GitHubError) {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-    use std::sync::{Arc, Barrier, Mutex};
-
-    use tracing_subscriber::layer::SubscriberExt;
+    use std::sync::{Arc, Barrier};
 
     use super::*;
+    use crate::test_logs::Logs;
     use crate::test_server::{Response, TestServer};
 
     const TOKEN: &str = "ghp_test_token_never_logged";
@@ -489,56 +493,6 @@ mod tests {
                 .join(name),
         )
         .unwrap()
-    }
-
-    /// ログを集める。
-    ///
-    /// `set_default` で範囲を決めた subscriber は、並行して動くほかのテストに callsite の可否の
-    /// キャッシュを書き換えられて、ログを取りこぼすことがある。そこで、すべてを出す subscriber を
-    /// テストの全体に 1 つ置き、書き込みはスレッドごとの入れ物に振り分ける（`#[tokio::test]` は
-    /// 1 つのスレッドで動く）。
-    #[derive(Clone, Default)]
-    struct Logs(Arc<Mutex<Vec<u8>>>);
-
-    thread_local! {
-        static CAPTURE: std::cell::RefCell<Option<Logs>> = const { std::cell::RefCell::new(None) };
-    }
-
-    struct ThreadWriter;
-
-    impl io::Write for ThreadWriter {
-        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            CAPTURE.with(|capture| {
-                if let Some(logs) = capture.borrow().as_ref() {
-                    logs.0.lock().unwrap().extend_from_slice(buf);
-                }
-            });
-            Ok(buf.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl Logs {
-        fn text(&self) -> String {
-            String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-        }
-
-        /// このスレッドのログを集め始める。
-        fn capture(&self) {
-            static GLOBAL: std::sync::Once = std::sync::Once::new();
-            GLOBAL.call_once(|| {
-                let subscriber = tracing_subscriber::registry().with(
-                    tracing_subscriber::fmt::layer()
-                        .with_ansi(false)
-                        .with_writer(|| ThreadWriter),
-                );
-                let _ = tracing::subscriber::set_global_default(subscriber);
-            });
-            CAPTURE.with(|capture| *capture.borrow_mut() = Some(self.clone()));
-        }
     }
 
     #[tokio::test]
@@ -852,6 +806,14 @@ mod tests {
         );
         let repos = line("/user/repos?affiliation=owner&per_page=100 -> 403");
         assert!(repos.contains("ERROR"), "{repos}");
+        // HTTP のエラーは 1 回の問い合わせにつき 1 行だけ
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.contains("/user/repos"))
+                .count(),
+            1,
+            "{text}"
+        );
     }
 
     #[test]

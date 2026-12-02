@@ -22,6 +22,8 @@ mod settings_store;
 mod store;
 mod system;
 #[cfg(test)]
+mod test_logs;
+#[cfg(test)]
 mod test_server;
 mod theme;
 #[cfg(test)]
