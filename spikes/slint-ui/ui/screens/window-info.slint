@@ -1,0 +1,155 @@
+// ウィンドウの位置・サイズ・最大化・フルスクリーンと、ディスプレイの一覧。
+import { Theme } from "../theme.slint";
+import { WindowInfo } from "../app-state.slint";
+import { TButton, TText, TCaption, TBox, TCheckBox } from "../components/controls.slint";
+
+component Field {
+    in property <string> label;
+    in property <string> value;
+
+    HorizontalLayout {
+        spacing: 8px;
+        TCaption {
+            width: 140px;
+            text: root.label;
+        }
+
+        TText {
+            text: root.value;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+export component WindowInfoScreen {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        alignment: start;
+
+        TBox {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                TText {
+                    text: "Window（物理ピクセル。0.5 秒ごとに読み直す）";
+                    font-weight: 700;
+                }
+
+                Field {
+                    label: "Position";
+                    value: WindowInfo.position;
+                }
+
+                Field {
+                    label: "Size";
+                    value: WindowInfo.size;
+                }
+
+                Field {
+                    label: "Scale factor";
+                    value: WindowInfo.scale;
+                }
+
+                Field {
+                    label: "Maximized";
+                    value: WindowInfo.maximized ? "yes" : "no";
+                }
+
+                Field {
+                    label: "Fullscreen";
+                    value: WindowInfo.fullscreen ? "yes" : "no";
+                }
+
+                Field {
+                    label: "State file";
+                    value: WindowInfo.state-file;
+                }
+
+                Field {
+                    label: "Restore";
+                    value: WindowInfo.restore-message;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    TButton {
+                        text: "Move to (100, 100)";
+                        clicked => {
+                            WindowInfo.move-to(100, 100);
+                        }
+                    }
+
+                    TButton {
+                        text: "Resize to 1000×800";
+                        clicked => {
+                            WindowInfo.resize-to(1000, 800);
+                        }
+                    }
+
+                    TButton {
+                        text: WindowInfo.maximized ? "Unmaximize" : "Maximize";
+                        clicked => {
+                            WindowInfo.set-maximized(!WindowInfo.maximized);
+                        }
+                    }
+
+                    TButton {
+                        text: WindowInfo.fullscreen ? "Exit fullscreen" : "Fullscreen";
+                        clicked => {
+                            WindowInfo.set-fullscreen(!WindowInfo.fullscreen);
+                        }
+                    }
+
+                    TButton {
+                        text: "Save state now";
+                        primary: true;
+                        clicked => {
+                            WindowInfo.save-now();
+                        }
+                    }
+                }
+            }
+        }
+
+        TBox {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                TText {
+                    text: "Displays（winit の available_monitors。2 秒ごとに読み直し、変わったらログに出す）";
+                    font-weight: 700;
+                }
+
+                TCaption {
+                    text: WindowInfo.displays-message;
+                }
+
+                for display in WindowInfo.displays: HorizontalLayout {
+                    spacing: 12px;
+                    TText {
+                        text: (display.current ? "● " : "○ ") + display.name;
+                        width: 240px;
+                        overflow: elide;
+                    }
+
+                    TCaption {
+                        text: "position \{display.position}";
+                        width: 180px;
+                    }
+
+                    TCaption {
+                        text: "size \{display.size}";
+                        width: 160px;
+                    }
+
+                    TCaption {
+                        text: "scale \{display.scale}";
+                    }
+                }
+            }
+        }
+    }
+}

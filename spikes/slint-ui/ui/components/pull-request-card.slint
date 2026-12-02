@@ -1,0 +1,242 @@
+// PR カード（今の src/renderer/features/github/pull-request-view.tsx）と、ツリーの 1 行。
+import { Theme } from "../theme.slint";
+import { PullRequestRow, ReviewState, CheckState, Freshness, Person, ReviewerRow } from "../types.slint";
+import { Icon, IconKind } from "icon.slint";
+import { Avatar, PersonLink } from "avatar.slint";
+import { Actions } from "actions.slint";
+import { TIconButton, TCaption, TText, TLink } from "controls.slint";
+
+component ReviewStateIcon {
+    in property <ReviewState> state;
+
+    Icon {
+        size: 18px;
+        kind: root.state == ReviewState.approved ? IconKind.check
+            : root.state == ReviewState.commented ? IconKind.comment
+            : root.state == ReviewState.changes-requested ? IconKind.attention
+            : root.state == ReviewState.pending ? IconKind.pending
+            : IconKind.dismissed;
+        color: root.state == ReviewState.approved ? Theme.success : root.state == ReviewState.changes-requested ? Theme.warning : Theme.text-secondary;
+    }
+
+    property <string> label: root.state == ReviewState.approved ? "Approved"
+        : root.state == ReviewState.commented ? "Commented"
+        : root.state == ReviewState.changes-requested ? "Changes requested"
+        : root.state == ReviewState.pending ? "Pending"
+        : "Dismissed";
+
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
+}
+
+component CheckStateIcon {
+    in property <CheckState> state;
+
+    Icon {
+        size: 14px;
+        kind: root.state == CheckState.in-progress ? IconKind.loading
+            : root.state == CheckState.success ? IconKind.check
+            : root.state == CheckState.failure ? IconKind.close
+            : root.state == CheckState.skipped ? IconKind.dismissed
+            : IconKind.pending;
+        color: root.state == CheckState.success ? Theme.success
+            : root.state == CheckState.failure ? Theme.error
+            : root.state == CheckState.pending ? Theme.warning
+            : root.state == CheckState.in-progress ? Theme.info
+            : Theme.text-secondary;
+    }
+}
+
+export component PullRequestCard inherits Rectangle {
+    in property <PullRequestRow> pr;
+
+    background: Theme.box-background;
+    border-radius: 4px;
+
+    HorizontalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        // 1 列目: タイトル・ブランチ・チェック・時刻
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0;
+            spacing: 4px;
+            alignment: center;
+
+            HorizontalLayout {
+                spacing: 4px;
+                TLink {
+                    horizontal-stretch: 1;
+                    text: "#\{root.pr.number} \{root.pr.title}";
+                    wrap: word-wrap;
+                    clicked => {
+                        Actions.open-url(root.pr.url);
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: start;
+                    TIconButton {
+                        icon: IconKind.copy;
+                        tooltip: "Copy URL";
+                        clicked => {
+                            Actions.copy-text(root.pr.url);
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                TCaption {
+                    text: root.pr.source-branch;
+                }
+
+                Icon {
+                    kind: IconKind.arrow-right;
+                    size: 14px;
+                    color: Theme.text-secondary;
+                }
+
+                TCaption {
+                    text: root.pr.target-branch;
+                }
+            }
+
+            if root.pr.checks.length > 0: FlexboxLayout {
+                spacing: 8px;
+                flex-direction: row;
+                for check in root.pr.checks: HorizontalLayout {
+                    spacing: 4px;
+                    CheckStateIcon {
+                        state: check.state;
+                    }
+
+                    TCaption {
+                        text: check.name;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TCaption {
+                    text: "\{root.pr.created-text} created";
+                }
+
+                TCaption {
+                    text: "/";
+                }
+
+                TCaption {
+                    text: "\{root.pr.updated-text} updated";
+                    color: root.pr.freshness == Freshness.success ? Theme.success
+                        : root.pr.freshness == Freshness.warning ? Theme.warning
+                        : root.pr.freshness == Freshness.error ? Theme.error
+                        : Theme.critical;
+                }
+            }
+        }
+
+        // 2 列目: 作成者・assignees
+        VerticalLayout {
+            width: 160px;
+            spacing: 8px;
+            alignment: start;
+            TCaption {
+                text: "Created by";
+            }
+
+            PersonLink {
+                person: root.pr.author;
+            }
+
+            if root.pr.assignees.length > 0: TCaption {
+                text: "Assignees";
+            }
+            for assignee in root.pr.assignees: PersonLink {
+                person: assignee;
+            }
+        }
+
+        // 3 列目: レビュアーと状態・コメント数
+        VerticalLayout {
+            width: 240px;
+            spacing: 8px;
+            alignment: start;
+            TCaption {
+                text: "Reviewers";
+            }
+
+            for reviewer in root.pr.reviewers: HorizontalLayout {
+                spacing: 8px;
+                PersonLink {
+                    horizontal-stretch: 1;
+                    person: reviewer.person;
+                }
+
+                HorizontalLayout {
+                    width: 64px;
+                    spacing: 8px;
+                    alignment: start;
+                    ReviewStateIcon {
+                        state: reviewer.state;
+                    }
+
+                    TText {
+                        text: reviewer.comments;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ツリーの 1 行。左にインデントの段数ぶんの線を引き、その右にカードを置く。
+// Slint は再帰するコンポーネントを書けないため、ツリーは Rust で深さ付きの 1 列にしてある。
+export component PullRequestTreeRow {
+    in property <PullRequestRow> pr;
+    // 行の上の余白（今の画面の gap: 1 = 8px）
+    property <length> gap: 8px;
+    // 1 段のインデントの幅（ml: 2 + pl: 2 = 32px。線は 16px の位置）
+    property <length> indent-width: 32px;
+
+    VerticalLayout {
+        if root.pr.group-title != "": VerticalLayout {
+            padding-top: 16px;
+            padding-bottom: 4px;
+            Text {
+                text: root.pr.group-title;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 700;
+            }
+        }
+
+        HorizontalLayout {
+            for level in root.pr.indent: Rectangle {
+                width: root.indent-width;
+                // 親の最初の子の、一番内側の線だけは、上の余白から始めない
+                property <bool> starts-here: level == root.pr.indent - 1 && root.pr.first-child && root.pr.depth == root.pr.indent;
+                Rectangle {
+                    x: 16px;
+                    y: parent.starts-here ? root.gap : 0px;
+                    width: 1px;
+                    height: parent.height - self.y;
+                    background: Theme.divider;
+                }
+            }
+
+            VerticalLayout {
+                padding-top: root.gap;
+                PullRequestCard {
+                    pr: root.pr;
+                }
+            }
+        }
+    }
+}

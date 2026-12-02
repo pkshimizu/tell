@@ -1,0 +1,56 @@
+// Rust とやりとりするデータの型。
+
+export enum ReviewState { approved, changes-requested, commented, pending, dismissed }
+
+export enum CheckState { success, failure, in-progress, skipped, pending }
+
+export enum Freshness { success, warning, error, critical }
+
+export struct Person {
+    name: string,
+    url: string,
+    avatar: image,
+    // アバターを読み込めたか。読み込めるまでは頭文字を出す。
+    has-avatar: bool,
+    initial: string,
+}
+
+export struct ReviewerRow {
+    person: Person,
+    state: ReviewState,
+    comments: int,
+}
+
+export struct CheckRow {
+    name: string,
+    state: CheckState,
+}
+
+export struct PullRequestRow {
+    number: int,
+    title: string,
+    url: string,
+    source-branch: string,
+    target-branch: string,
+    checks: [CheckRow],
+    created-text: string,
+    updated-text: string,
+    freshness: Freshness,
+    author: Person,
+    assignees: [Person],
+    reviewers: [ReviewerRow],
+    // 表示のインデントの段数（5 まで）と、ツリーの本当の深さ
+    indent: int,
+    depth: int,
+    first-child: bool,
+    // グループの最初の行だけに入る owner/repo
+    group-title: string,
+}
+
+export struct DisplayRow {
+    name: string,
+    position: string,
+    size: string,
+    scale: string,
+    current: bool,
+}
