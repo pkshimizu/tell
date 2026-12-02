@@ -15,10 +15,12 @@ NSIS_SHA256="56997fdefe25e7928a1a68b4583d08b240b66cf660234053b20131a74cc082f4"
 mkdir -p "$DIR"
 ARCHIVE="$DIR/nsis-bundle.tar.gz"
 curl --fail --silent --show-error --location --retry 3 -o "$ARCHIVE" "$NSIS_URL"
+# 標準入力から読ませる。GNU の sha256sum は、ファイル名にバックスラッシュがあると
+# （Windows の $RUNNER_TEMP など）行頭に `\` を付けるため、ファイル名を渡さない。
 if command -v sha256sum > /dev/null; then
-  ACTUAL="$(sha256sum "$ARCHIVE" | cut -d ' ' -f 1)"
+  ACTUAL="$(sha256sum < "$ARCHIVE" | cut -d ' ' -f 1)"
 else
-  ACTUAL="$(shasum -a 256 "$ARCHIVE" | cut -d ' ' -f 1)"
+  ACTUAL="$(shasum -a 256 < "$ARCHIVE" | cut -d ' ' -f 1)"
 fi
 if [ "$ACTUAL" != "$NSIS_SHA256" ]; then
   echo "::error::NSIS の SHA-256 が合いません: $ACTUAL" >&2
