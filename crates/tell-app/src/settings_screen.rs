@@ -1,0 +1,908 @@
+//! 設定の画面（ui/screens/settings/）を Rust につなぐ。
+//!
+//! 画面の `SettingsState`（ui/screens/settings/settings-state.slint）のコールバックを受け、GitHub の
+//! API（別スレッド）で確かめてから、[`settings_actions`] で共有の設定と資格情報を書き換える。設定が
+//! 変わったら（[`SharedSettings::subscribe`]）、アカウントの一覧などを画面に入れ直す。結果はトーストで
+//! 知らせる（文言は画面の側で作る）。
+//!
+//! アップデートのカードは、表示と操作の受け口まで（更新の処理は #219 でつなぐ）。
+
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+
+use chrono::{Local, TimeZone};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use tell_core::github::{self, GitHubError};
+use tell_core::pull_request_list::Timestamp;
+use tell_core::settings::{Account, ReloadInterval, Settings};
+use tell_core::settings_screen::{
+    PickerStatus, PickerToggle, RepositoryPicker, RepositorySource, SettingsNotice,
+    format_expiration, normalize_token, other_error_detail,
+};
+use tell_core::update::{UnsupportedReason, UpdateStatus, release_notes_version, should_check};
+
+use crate::background::Background;
+use crate::credentials::{CredentialStore, Secret};
+use crate::github_client::GitHubClient;
+use crate::settings_actions;
+use crate::shared_settings::SharedSettings;
+use crate::{
+    AccountItem, AppWindow, RegisteredRepositoryItem, RepositoryChoice, RepositoryListStatus,
+    SettingsDialog, SettingsState, ToastKind, ToastState, UpdatePhase,
+};
+
+/// 開いているダイアログ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DialogKind {
+    UpdateToken,
+    DeleteAccount,
+    Repositories,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpenDialog {
+    kind: DialogKind,
+    account_id: String,
+}
+
+#[derive(Default)]
+struct ScreenState {
+    dialog: Option<OpenDialog>,
+    picker: Option<RepositoryPicker>,
+    /// リポジトリの選択ダイアログを開いた回数。前に開いたときの結果を捨てるために使う
+    picker_generation: u64,
+    registering: bool,
+    /// ダイアログの操作（PAT の更新）を GitHub で確かめている
+    dialog_processing: bool,
+}
+
+/// 設定の画面の、Rust の側。
+pub struct SettingsScreen {
+    ui: slint::Weak<AppWindow>,
+    shared: Rc<SharedSettings>,
+    credentials: Arc<dyn CredentialStore>,
+    client: Option<GitHubClient>,
+    background: Background,
+    state: RefCell<ScreenState>,
+}
+
+thread_local! {
+    // 別スレッドの処理の結果を、画面のスレッドで受け取るため（Rc はスレッドをまたげない）
+    static SCREEN: RefCell<Weak<SettingsScreen>> = const { RefCell::new(Weak::new()) };
+}
+
+/// 別スレッドの処理が終わったあと、画面のスレッドで設定の画面に結果を渡す。
+fn with_screen(job: impl FnOnce(&SettingsScreen)) {
+    if let Some(screen) = SCREEN.with(|screen| screen.borrow().upgrade()) {
+        job(&screen);
+    }
+}
+
+/// 設定の画面を Rust につなぐ。返した値は、アプリの終わりまで持っておく。
+pub fn install(
+    ui: &AppWindow,
+    shared: Rc<SharedSettings>,
+    credentials: Arc<dyn CredentialStore>,
+    background: Background,
+) -> Rc<SettingsScreen> {
+    let client = GitHubClient::new()
+        .inspect_err(|error| tracing::error!("Failed to create the GitHub client: {error:?}"))
+        .ok();
+    let screen = Rc::new(SettingsScreen {
+        ui: ui.as_weak(),
+        shared,
+        credentials,
+        client,
+        background,
+        state: RefCell::new(ScreenState::default()),
+    });
+    SCREEN.with(|current| *current.borrow_mut() = Rc::downgrade(&screen));
+
+    let weak = Rc::downgrade(&screen);
+    screen.shared.subscribe(move |settings| {
+        if let Some(screen) = weak.upgrade() {
+            screen.sync_settings(settings);
+        }
+    });
+    screen.sync_settings(&screen.shared.get());
+    connect(ui, &screen);
+    screen
+}
+
+/// `SettingsState` のコールバックをつなぐ。
+fn connect(ui: &AppWindow, screen: &Rc<SettingsScreen>) {
+    let state = ui.global::<SettingsState>();
+    macro_rules! on {
+        ($setter:ident, |$screen:ident $(, $arg:ident)*| $body:expr) => {{
+            let weak = Rc::downgrade(screen);
+            state.$setter(move |$($arg),*| {
+                if let Some($screen) = weak.upgrade() {
+                    $body
+                }
+            });
+        }};
+    }
+    on!(on_select_reload_interval, |screen, index| screen
+        .select_reload_interval(index));
+    on!(on_register_account, |screen, token| screen
+        .register_account(&token));
+    on!(on_open_update_token, |screen, id| screen
+        .open_dialog(DialogKind::UpdateToken, &id));
+    on!(on_open_delete_account, |screen, id| screen
+        .open_dialog(DialogKind::DeleteAccount, &id));
+    on!(on_open_repositories, |screen, id| screen
+        .open_dialog(DialogKind::Repositories, &id));
+    on!(on_close_dialog, |screen| screen.close_dialog());
+    on!(on_update_token, |screen, token| screen.update_token(&token));
+    on!(on_delete_account, |screen| screen.delete_account());
+    on!(on_remove_repository, |screen, account_id, owner, name| {
+        if let Err(notice) =
+            settings_actions::remove_repository(&screen.shared, &account_id, &owner, &name)
+        {
+            screen.notify(&notice);
+        }
+    });
+    on!(on_select_owner, |screen, index| screen.select_owner(index));
+    on!(on_filter_repositories, |screen, keyword| screen
+        .filter_repositories(&keyword));
+    on!(on_toggle_repository, |screen, name| screen
+        .toggle_repository(&name));
+    // 更新の確認と再起動は #219 で Velopack につなぐ
+    on!(on_check_update, |_screen| tracing::info!(
+        "Checking for updates is not connected yet (#219)"
+    ));
+    on!(on_install_update, |_screen| tracing::info!(
+        "Installing updates is not connected yet (#219)"
+    ));
+}
+
+impl SettingsScreen {
+    fn select_reload_interval(&self, index: i32) {
+        let Some(interval) = usize::try_from(index)
+            .ok()
+            .and_then(ReloadInterval::from_index)
+        else {
+            return;
+        };
+        self.shared
+            .update(|settings| settings.pull_requests.reload_interval = interval);
+    }
+
+    fn register_account(&self, input: &str) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        if self.state.borrow().registering {
+            return;
+        }
+        let Some(token) = normalize_token(input) else {
+            ui.global::<SettingsState>()
+                .set_register_token_missing(true);
+            return;
+        };
+        let Some(client) = self.client.clone() else {
+            self.notify(&client_unavailable());
+            return;
+        };
+        self.state.borrow_mut().registering = true;
+        ui.global::<SettingsState>().set_registering(true);
+        let token = Secret::new(token);
+        self.background
+            .run(fetch_account(client, token), move |result| {
+                with_screen(|screen| screen.finish_register(result))
+            });
+    }
+
+    fn finish_register(&self, result: Result<FetchedAccount, GitHubError>) {
+        self.state.borrow_mut().registering = false;
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let state = ui.global::<SettingsState>();
+        state.set_registering(false);
+        let result = result.map_err(SettingsNotice::from).and_then(|fetched| {
+            settings_actions::register_account(
+                &self.shared,
+                self.credentials.as_ref(),
+                &uuid::Uuid::new_v4().to_string(),
+                &fetched.token,
+                fetched.account,
+                fetched.expired_at,
+            )
+        });
+        match result {
+            Ok(notice) => {
+                state.set_register_serial(state.get_register_serial().wrapping_add(1));
+                self.notify(&notice);
+            }
+            Err(notice) => self.notify(&notice),
+        }
+    }
+
+    fn open_dialog(&self, kind: DialogKind, account_id: &str) {
+        let Some(account) = self
+            .shared
+            .read(|settings| settings.github.find_account(account_id).cloned())
+        else {
+            self.notify(&SettingsNotice::AccountNotFound {
+                id: account_id.to_owned(),
+            });
+            return;
+        };
+        {
+            let mut state = self.state.borrow_mut();
+            state.dialog = Some(OpenDialog {
+                kind,
+                account_id: account.id.clone(),
+            });
+            state.dialog_processing = false;
+            state.picker = None;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            let state = ui.global::<SettingsState>();
+            state.set_dialog_login(account.login.clone().into());
+            state.set_dialog_token_missing(false);
+        }
+        if kind == DialogKind::Repositories {
+            self.open_picker(&account);
+        }
+        self.sync_dialog();
+    }
+
+    fn close_dialog(&self) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.dialog = None;
+            state.picker = None;
+            state.dialog_processing = false;
+        }
+        self.sync_dialog();
+    }
+
+    /// 開いているダイアログのアカウント。種類が違えば `None`。
+    fn dialog_account(&self, kind: DialogKind) -> Option<String> {
+        self.state
+            .borrow()
+            .dialog
+            .as_ref()
+            .filter(|dialog| dialog.kind == kind)
+            .map(|dialog| dialog.account_id.clone())
+    }
+
+    fn update_token(&self, input: &str) {
+        let Some(account_id) = self.dialog_account(DialogKind::UpdateToken) else {
+            return;
+        };
+        if self.state.borrow().dialog_processing {
+            return;
+        }
+        let Some(token) = normalize_token(input) else {
+            if let Some(ui) = self.ui.upgrade() {
+                ui.global::<SettingsState>().set_dialog_token_missing(true);
+            }
+            return;
+        };
+        let Some(client) = self.client.clone() else {
+            self.notify(&client_unavailable());
+            return;
+        };
+        self.state.borrow_mut().dialog_processing = true;
+        self.sync_dialog();
+        let token = Secret::new(token);
+        self.background
+            .run(fetch_account(client, token), move |result| {
+                with_screen(|screen| screen.finish_update_token(&account_id, result));
+            });
+    }
+
+    fn finish_update_token(&self, account_id: &str, result: Result<FetchedAccount, GitHubError>) {
+        let result = result.map_err(SettingsNotice::from).and_then(|fetched| {
+            settings_actions::update_token(
+                &self.shared,
+                self.credentials.as_ref(),
+                account_id,
+                &fetched.token,
+                &fetched.account.login,
+                fetched.expired_at,
+            )
+        });
+        let still_open =
+            self.dialog_account(DialogKind::UpdateToken).as_deref() == Some(account_id);
+        if still_open {
+            self.state.borrow_mut().dialog_processing = false;
+        }
+        match result {
+            Ok(notice) => {
+                self.notify(&notice);
+                if still_open {
+                    self.close_dialog();
+                }
+            }
+            Err(notice) => {
+                self.notify(&notice);
+                self.sync_dialog();
+            }
+        }
+    }
+
+    fn delete_account(&self) {
+        let Some(account_id) = self.dialog_account(DialogKind::DeleteAccount) else {
+            return;
+        };
+        let result =
+            settings_actions::delete_account(&self.shared, self.credentials.as_ref(), &account_id);
+        match result {
+            Ok(notice) => {
+                self.notify(&notice);
+                self.close_dialog();
+            }
+            Err(notice) => self.notify(&notice),
+        }
+    }
+
+    fn open_picker(&self, account: &Account) {
+        let picker = RepositoryPicker::open(account);
+        let request = picker.owners_request();
+        let generation = {
+            let mut state = self.state.borrow_mut();
+            state.picker = Some(picker);
+            state.picker_generation += 1;
+            state.picker_generation
+        };
+        self.sync_picker();
+        let Some(client) = self.client.clone() else {
+            self.notify(&client_unavailable());
+            return;
+        };
+        let token = match settings_actions::token_of(self.credentials.as_ref(), &account.id) {
+            Ok(token) => token,
+            Err(notice) => {
+                self.notify(&notice);
+                return;
+            }
+        };
+        self.background.run(
+            async move { client.get_owners(&token).await },
+            move |result| {
+                with_screen(|screen| screen.finish_owners(generation, request, result));
+            },
+        );
+    }
+
+    fn finish_owners(
+        &self,
+        generation: u64,
+        request: u64,
+        result: Result<Vec<github::Owner>, GitHubError>,
+    ) {
+        if self.state.borrow().picker_generation != generation {
+            return;
+        }
+        match result {
+            Ok(owners) => {
+                let changed = self
+                    .state
+                    .borrow_mut()
+                    .picker
+                    .as_mut()
+                    .is_some_and(|picker| picker.set_organizations(request, owners));
+                if changed {
+                    self.sync_picker();
+                }
+            }
+            Err(error) => self.notify(&SettingsNotice::GitHub(error)),
+        }
+    }
+
+    fn select_owner(&self, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        let (request, account_id, generation) = {
+            let mut state = self.state.borrow_mut();
+            let generation = state.picker_generation;
+            let Some(picker) = state.picker.as_mut() else {
+                return;
+            };
+            let Some(request) = picker.select_owner(index) else {
+                return;
+            };
+            (request, picker.account_id().to_owned(), generation)
+        };
+        self.sync_picker();
+        let token = match settings_actions::token_of(self.credentials.as_ref(), &account_id) {
+            Ok(token) => token,
+            Err(notice) => {
+                self.finish_repositories(generation, request.request, Err(None));
+                self.notify(&notice);
+                return;
+            }
+        };
+        let Some(client) = self.client.clone() else {
+            self.finish_repositories(generation, request.request, Err(None));
+            self.notify(&client_unavailable());
+            return;
+        };
+        let id = request.request;
+        self.background.run(
+            async move {
+                match request.source {
+                    RepositorySource::User => client.get_user_repositories(&token).await,
+                    RepositorySource::Organization { login } => {
+                        client.get_repositories(&token, &login).await
+                    }
+                }
+            },
+            move |result| {
+                with_screen(|screen| {
+                    screen.finish_repositories(generation, id, result.map_err(Some));
+                });
+            },
+        );
+    }
+
+    /// リポジトリの一覧が届いた。`Err(None)` は、問い合わせる前に失敗したとき（知らせは呼び出し側）。
+    fn finish_repositories(
+        &self,
+        generation: u64,
+        request: u64,
+        result: Result<Vec<github::Repository>, Option<GitHubError>>,
+    ) {
+        if self.state.borrow().picker_generation != generation {
+            return;
+        }
+        let error = result.as_ref().err().cloned().flatten();
+        let changed = self
+            .state
+            .borrow_mut()
+            .picker
+            .as_mut()
+            .is_some_and(|picker| picker.set_repositories(request, result));
+        if changed {
+            if let Some(error) = error {
+                self.notify(&SettingsNotice::GitHub(error));
+            }
+            self.sync_picker();
+        }
+    }
+
+    fn filter_repositories(&self, keyword: &str) {
+        if let Some(picker) = self.state.borrow_mut().picker.as_mut() {
+            picker.set_keyword(keyword);
+        }
+        self.sync_picker();
+    }
+
+    fn toggle_repository(&self, name: &str) {
+        let toggle = {
+            let state = self.state.borrow();
+            let Some(picker) = state.picker.as_ref() else {
+                return;
+            };
+            self.shared
+                .read(|settings| picker.toggle(&settings.github, name))
+                .map(|toggle| (picker.account_id().to_owned(), toggle))
+        };
+        let Some((account_id, toggle)) = toggle else {
+            return;
+        };
+        let result = match toggle {
+            PickerToggle::Add { owner, repository } => {
+                settings_actions::add_repository(&self.shared, &account_id, owner, repository)
+            }
+            PickerToggle::Remove {
+                owner_login,
+                repository_name,
+            } => settings_actions::remove_repository(
+                &self.shared,
+                &account_id,
+                &owner_login,
+                &repository_name,
+            ),
+        };
+        if let Err(notice) = result {
+            self.notify(&notice);
+        }
+    }
+
+    /// 設定が変わった（または起動した）ので、画面に入れ直す。
+    fn sync_settings(&self, settings: &Settings) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let state = ui.global::<SettingsState>();
+        state.set_reload_interval_index(
+            i32::try_from(settings.pull_requests.reload_interval.index()).unwrap_or(2),
+        );
+        state.set_accounts(ModelRc::new(VecModel::from(account_items(
+            settings,
+            local_utc_offset,
+        ))));
+        // 開いているダイアログのアカウントが消えたら閉じる
+        let account_gone = self
+            .state
+            .borrow()
+            .dialog
+            .as_ref()
+            .is_some_and(|dialog| settings.github.find_account(&dialog.account_id).is_none());
+        if account_gone {
+            self.close_dialog();
+        } else {
+            self.sync_picker();
+        }
+    }
+
+    fn sync_dialog(&self) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let state = self.state.borrow();
+        let settings_state = ui.global::<SettingsState>();
+        settings_state.set_dialog(match state.dialog.as_ref().map(|dialog| dialog.kind) {
+            None => SettingsDialog::None,
+            Some(DialogKind::UpdateToken) => SettingsDialog::UpdateToken,
+            Some(DialogKind::DeleteAccount) => SettingsDialog::DeleteAccount,
+            Some(DialogKind::Repositories) => SettingsDialog::Repositories,
+        });
+        settings_state.set_dialog_processing(state.dialog_processing);
+    }
+
+    fn sync_picker(&self) {
+        let Some(ui) = self.ui.upgrade() else {
+            return;
+        };
+        let state = self.state.borrow();
+        let settings_state = ui.global::<SettingsState>();
+        let Some(picker) = state.picker.as_ref() else {
+            settings_state.set_owners(ModelRc::default());
+            settings_state.set_repositories(ModelRc::default());
+            settings_state.set_repository_status(RepositoryListStatus::SelectOwner);
+            return;
+        };
+        let owners: Vec<SharedString> = picker
+            .owner_logins()
+            .into_iter()
+            .map(SharedString::from)
+            .collect();
+        settings_state.set_owners(ModelRc::new(VecModel::from(owners)));
+        settings_state.set_repository_status(match picker.status() {
+            PickerStatus::SelectOwner => RepositoryListStatus::SelectOwner,
+            PickerStatus::Loading => RepositoryListStatus::Loading,
+            PickerStatus::Empty => RepositoryListStatus::Empty,
+            PickerStatus::List => RepositoryListStatus::List,
+        });
+        let rows: Vec<RepositoryChoice> = self
+            .shared
+            .read(|settings| picker.rows(&settings.github))
+            .into_iter()
+            .map(|row| RepositoryChoice {
+                name: row.name.into(),
+                html_url: row.html_url.into(),
+                registered: row.registered,
+            })
+            .collect();
+        settings_state.set_repositories(ModelRc::new(VecModel::from(rows)));
+    }
+
+    fn notify(&self, notice: &SettingsNotice) {
+        if !notice.is_success() {
+            tracing::warn!("Settings: {notice:?}");
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            let (kind, value, detail) = toast_of(notice, format_local_time);
+            ui.global::<ToastState>()
+                .invoke_show_with_detail(kind, value.into(), detail.into());
+        }
+    }
+}
+
+/// PAT で GitHub の API から取った値。
+struct FetchedAccount {
+    token: Secret,
+    account: github::Account,
+    expired_at: Option<String>,
+}
+
+/// PAT の持ち主と有効期限を取る（Electron 版の `addGitHubAccount` / `updateGitHubAccountToken`）。
+async fn fetch_account(client: GitHubClient, token: Secret) -> Result<FetchedAccount, GitHubError> {
+    let account = client.get_account(&token).await?;
+    let expired_at = client.get_token_expiration(&token).await;
+    Ok(FetchedAccount {
+        token,
+        account,
+        expired_at,
+    })
+}
+
+fn client_unavailable() -> SettingsNotice {
+    SettingsNotice::GitHub(GitHubError::Other(github::OtherError::Network {
+        detail: "the HTTP client is not available".to_owned(),
+    }))
+}
+
+/// その時刻の、ローカルのタイムゾーンの UTC からの差（秒）。
+fn local_utc_offset(timestamp: Timestamp) -> i32 {
+    Local
+        .timestamp_millis_opt(timestamp)
+        .single()
+        .map_or(0, |time| time.offset().local_minus_utc())
+}
+
+/// UNIX 時間（秒）を、ローカルの時刻の `HH:MM` にする（レート制限が解ける時刻）。
+fn format_local_time(seconds: i64) -> Option<String> {
+    Local
+        .timestamp_opt(seconds, 0)
+        .single()
+        .map(|time| time.format("%H:%M").to_string())
+}
+
+/// アカウントの一覧の行。
+fn account_items(
+    settings: &Settings,
+    utc_offset_of: impl Fn(Timestamp) -> i32 + Copy,
+) -> Vec<AccountItem> {
+    settings
+        .github
+        .accounts
+        .iter()
+        .map(|account| {
+            let repositories: Vec<RegisteredRepositoryItem> = account
+                .owners
+                .iter()
+                .flat_map(|owner| {
+                    owner
+                        .repositories
+                        .iter()
+                        .map(|repository| RegisteredRepositoryItem {
+                            owner_login: owner.login.clone().into(),
+                            name: repository.name.clone().into(),
+                            html_url: repository.html_url.clone().into(),
+                        })
+                })
+                .collect();
+            AccountItem {
+                id: account.id.clone().into(),
+                login: account.login.clone().into(),
+                name: account.name.clone().unwrap_or_default().into(),
+                html_url: account.html_url.clone().into(),
+                avatar_url: account.avatar_url.clone().unwrap_or_default().into(),
+                expires: format_expiration(account.expired_at.as_deref(), utc_offset_of)
+                    .unwrap_or_default()
+                    .into(),
+                repositories: ModelRc::new(VecModel::from(repositories)),
+            }
+        })
+        .collect()
+}
+
+/// 知らせる内容を、トーストの種類と値にする。
+fn toast_of(
+    notice: &SettingsNotice,
+    format_time: impl Fn(i64) -> Option<String>,
+) -> (ToastKind, String, String) {
+    let none = String::new;
+    match notice {
+        SettingsNotice::AccountRegistered { login, name } => (
+            ToastKind::AccountRegistered,
+            login.clone(),
+            name.clone().unwrap_or_default(),
+        ),
+        SettingsNotice::TokenUpdated { login } => (ToastKind::TokenUpdated, login.clone(), none()),
+        SettingsNotice::AccountDeleted { login } => {
+            (ToastKind::AccountDeleted, login.clone(), none())
+        }
+        SettingsNotice::AccountAlreadyRegistered { login } => {
+            (ToastKind::AccountAlreadyRegistered, login.clone(), none())
+        }
+        SettingsNotice::TokenBelongsToDifferentAccount { expected, actual } => (
+            ToastKind::TokenDifferentAccount,
+            actual.clone(),
+            expected.clone(),
+        ),
+        SettingsNotice::AccountNotFound { id } => (ToastKind::AccountNotFound, id.clone(), none()),
+        SettingsNotice::CredentialFailed { detail } => {
+            (ToastKind::CredentialFailed, detail.clone(), none())
+        }
+        SettingsNotice::GitHub(error) => match error {
+            GitHubError::Unauthorized => (ToastKind::GithubUnauthorized, none(), none()),
+            GitHubError::RateLimited { reset_at } => (
+                ToastKind::GithubRateLimited,
+                reset_at.and_then(&format_time).unwrap_or_default(),
+                none(),
+            ),
+            GitHubError::PermissionDenied { message } => {
+                (ToastKind::GithubPermissionDenied, message.clone(), none())
+            }
+            GitHubError::NotFound => (ToastKind::GithubNotFound, none(), none()),
+            GitHubError::Server { .. } => (ToastKind::GithubServer, none(), none()),
+            GitHubError::Other(other) => {
+                (ToastKind::GithubFailed, other_error_detail(other), none())
+            }
+        },
+    }
+}
+
+/// アップデートのカードに、今の更新の状態を入れる（ストアが状態を入れ直すたびに呼ぶ）。
+pub fn sync_update_card(ui: &AppWindow, status: &UpdateStatus) {
+    let state = ui.global::<SettingsState>();
+    let (phase, version, percent, error) = update_card_of(status);
+    state.set_update_phase(phase);
+    state.set_update_version(version.into());
+    state.set_update_percent(percent);
+    state.set_update_error(error.into());
+    state.set_can_check_update(should_check(status));
+    state
+        .set_release_notes_version(release_notes_version(status, env!("CARGO_PKG_VERSION")).into());
+}
+
+fn update_card_of(status: &UpdateStatus) -> (UpdatePhase, String, f32, String) {
+    let none = String::new;
+    match status {
+        UpdateStatus::Unsupported { reason } => (
+            match reason {
+                UnsupportedReason::Development => UpdatePhase::UnsupportedDevelopment,
+                UnsupportedReason::Mas => UpdatePhase::UnsupportedMas,
+                UnsupportedReason::NotInstalled => UpdatePhase::UnsupportedNotInstalled,
+            },
+            none(),
+            0.0,
+            none(),
+        ),
+        UpdateStatus::Idle => (UpdatePhase::Idle, none(), 0.0, none()),
+        UpdateStatus::Checking => (UpdatePhase::Checking, none(), 0.0, none()),
+        UpdateStatus::UpToDate => (UpdatePhase::UpToDate, none(), 0.0, none()),
+        #[allow(clippy::cast_possible_truncation)]
+        UpdateStatus::Downloading { version, percent } => (
+            UpdatePhase::Downloading,
+            version.clone(),
+            *percent as f32,
+            none(),
+        ),
+        UpdateStatus::Ready { version } => (UpdatePhase::Ready, version.clone(), 0.0, none()),
+        UpdateStatus::Error { message } => (UpdatePhase::Error, none(), 0.0, message.clone()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use slint::Model;
+    use tell_core::settings::{NewAccount, OwnerInfo, Repository};
+
+    use super::*;
+
+    fn no_time(_: i64) -> Option<String> {
+        None
+    }
+
+    #[test]
+    fn toasts_for_successes_and_errors() {
+        let (kind, value, detail) = toast_of(
+            &SettingsNotice::AccountRegistered {
+                login: "alice".into(),
+                name: None,
+            },
+            no_time,
+        );
+        assert_eq!(kind, ToastKind::AccountRegistered);
+        assert_eq!(value, "alice");
+        // 名前が無ければ空（画面が「No name」にする）
+        assert_eq!(detail, "");
+
+        let (kind, value, detail) = toast_of(
+            &SettingsNotice::TokenBelongsToDifferentAccount {
+                expected: "alice".into(),
+                actual: "bob".into(),
+            },
+            no_time,
+        );
+        assert_eq!(kind, ToastKind::TokenDifferentAccount);
+        // 文言は「'{actual}'. Expected '{expected}'」の順
+        assert_eq!((value.as_str(), detail.as_str()), ("bob", "alice"));
+
+        assert_eq!(
+            toast_of(&SettingsNotice::GitHub(GitHubError::Unauthorized), no_time).0,
+            ToastKind::GithubUnauthorized
+        );
+        assert_eq!(
+            toast_of(
+                &SettingsNotice::GitHub(GitHubError::Server { status: 502 }),
+                no_time
+            )
+            .0,
+            ToastKind::GithubServer
+        );
+    }
+
+    #[test]
+    fn rate_limit_toast_has_the_reset_time_when_known() {
+        let limited = |reset_at| SettingsNotice::GitHub(GitHubError::RateLimited { reset_at });
+        let format = |seconds: i64| Some(format!("t{seconds}"));
+        assert_eq!(
+            toast_of(&limited(Some(60)), format),
+            (ToastKind::GithubRateLimited, "t60".into(), String::new())
+        );
+        assert_eq!(
+            toast_of(&limited(None), format),
+            (ToastKind::GithubRateLimited, String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn account_items_have_repositories_and_expiration() {
+        let mut settings = Settings::default();
+        settings
+            .github
+            .add_account(
+                "id-alice",
+                NewAccount {
+                    login: "alice".into(),
+                    name: None,
+                    html_url: "https://github.com/alice".into(),
+                    avatar_url: None,
+                    expired_at: Some("2027-01-01T00:00:00.000Z".into()),
+                },
+            )
+            .unwrap();
+        for (owner, name) in [("org", "app"), ("alice", "blog"), ("org", "api")] {
+            settings
+                .github
+                .add_repository(
+                    "id-alice",
+                    OwnerInfo {
+                        login: owner.into(),
+                        html_url: format!("https://github.com/{owner}"),
+                        avatar_url: None,
+                    },
+                    Repository {
+                        name: name.into(),
+                        html_url: format!("https://github.com/{owner}/{name}"),
+                    },
+                )
+                .unwrap();
+        }
+        let items = account_items(&settings, |_| 0);
+        assert_eq!(items.len(), 1);
+        let item = &items[0];
+        assert_eq!(item.login, "alice");
+        assert_eq!(item.name, "");
+        assert_eq!(item.avatar_url, "");
+        assert_eq!(item.expires, "2027/01/01 00:00:00");
+        let repositories: Vec<_> = item
+            .repositories
+            .iter()
+            .map(|r| format!("{}/{}", r.owner_login, r.name))
+            .collect();
+        // オーナーの登録順、オーナーの中はリポジトリの登録順
+        assert_eq!(repositories, ["org/app", "org/api", "alice/blog"]);
+    }
+
+    #[test]
+    fn update_card_reflects_each_status() {
+        assert_eq!(
+            update_card_of(&UpdateStatus::Unsupported {
+                reason: UnsupportedReason::NotInstalled
+            })
+            .0,
+            UpdatePhase::UnsupportedNotInstalled
+        );
+        assert_eq!(
+            update_card_of(&UpdateStatus::Downloading {
+                version: "0.3.0".into(),
+                percent: 42.5
+            }),
+            (
+                UpdatePhase::Downloading,
+                "0.3.0".into(),
+                42.5,
+                String::new()
+            )
+        );
+        assert_eq!(
+            update_card_of(&UpdateStatus::Error {
+                message: "offline".into()
+            }),
+            (UpdatePhase::Error, String::new(), 0.0, "offline".into())
+        );
+    }
+}

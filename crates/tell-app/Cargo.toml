@@ -35,6 +35,8 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 chrono.workspace = true
+# 登録したアカウントの ID
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

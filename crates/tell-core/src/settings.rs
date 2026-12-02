@@ -110,6 +110,19 @@ impl ReloadInterval {
             Self::Fifteen => 15,
         }
     }
+
+    /// 選択肢（[`Self::ALL`]）の中の位置。設定の画面のセレクトで使う。
+    pub fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|interval| *interval == self)
+            .expect("ALL has every interval")
+    }
+
+    /// 選択肢の位置から間隔を引く。範囲外なら `None`。
+    pub fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
+    }
 }
 
 impl From<ReloadInterval> for u32 {
@@ -901,5 +914,19 @@ mod tests {
             assert!(ReloadInterval::try_from(minutes).is_err(), "{minutes}");
         }
         assert!(serde_json::from_str::<PullRequestSettings>(r#"{"reload_interval":7}"#).is_err());
+    }
+
+    #[test]
+    fn reload_interval_choices_are_in_the_electron_order() {
+        let minutes: Vec<_> = ReloadInterval::ALL.iter().map(|i| i.minutes()).collect();
+        assert_eq!(minutes, [1, 3, 5, 10, 15]);
+        for (index, interval) in ReloadInterval::ALL.into_iter().enumerate() {
+            assert_eq!(interval.index(), index);
+            assert_eq!(ReloadInterval::from_index(index), Some(interval));
+        }
+        // 既定の 5 分は 3 番目
+        assert_eq!(ReloadInterval::default().index(), 2);
+        assert_eq!(ReloadInterval::from_index(5), None);
+        assert_eq!(ReloadInterval::from_index(usize::MAX), None);
     }
 }
