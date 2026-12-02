@@ -1,0 +1,507 @@
+[
+  {
+    "id": "PR_kwDOexample1",
+    "number": 1001,
+    "owner": {
+      "login": "example-org-1",
+      "htmlUrl": "https://github.com/example-org-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+    },
+    "repository": {
+      "name": "example-repo-1",
+      "htmlUrl": "https://github.com/example-org-1/example-repo-1"
+    },
+    "author": {
+      "name": "user-1",
+      "htmlUrl": "https://github.com/user-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+    },
+    "assignees": [
+      {
+        "name": "user-2",
+        "htmlUrl": "https://github.com/user-2",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+      }
+    ],
+    "reviewers": [
+      {
+        "name": "user-2",
+        "htmlUrl": "https://github.com/user-2",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4",
+        "comments": 0,
+        "status": "commented"
+      },
+      {
+        "name": "user-1",
+        "htmlUrl": "https://github.com/user-1",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4",
+        "comments": 0,
+        "status": "commented"
+      }
+    ],
+    "title": "PR タイトル 1",
+    "htmlUrl": "https://github.com/example-org-1/example-repo-1/pull/1001",
+    "createdAt": "2026-11-20T11:52:31Z",
+    "updatedAt": "2026-12-02T03:24:55Z",
+    "sourceBranch": "feature-1",
+    "targetBranch": "master",
+    "statusChecks": {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "ci/status-1",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "name": "ci/status-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ci/status-3",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ci/status-4",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ci/status-5",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ci/status-6",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample2",
+    "number": 1002,
+    "owner": {
+      "login": "example-org-1",
+      "htmlUrl": "https://github.com/example-org-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+    },
+    "repository": {
+      "name": "example-repo-1",
+      "htmlUrl": "https://github.com/example-org-1/example-repo-1"
+    },
+    "author": {
+      "name": "user-3",
+      "htmlUrl": "https://github.com/user-3",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+    },
+    "assignees": [],
+    "reviewers": [
+      {
+        "name": "user-4",
+        "htmlUrl": "https://github.com/user-4",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4",
+        "comments": 0,
+        "status": "pending"
+      },
+      {
+        "name": "user-5",
+        "htmlUrl": "https://github.com/user-5",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1005?v=4",
+        "comments": 0,
+        "status": "pending"
+      }
+    ],
+    "title": "PR タイトル 2",
+    "htmlUrl": "https://github.com/example-org-1/example-repo-1/pull/1002",
+    "createdAt": "2026-12-02T03:20:30Z",
+    "updatedAt": "2026-12-02T03:21:43Z",
+    "sourceBranch": "feature-2",
+    "targetBranch": "master",
+    "statusChecks": {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "ci/status-1",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "name": "ci/status-2",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample3",
+    "number": 1003,
+    "owner": {
+      "login": "example-org-1",
+      "htmlUrl": "https://github.com/example-org-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+    },
+    "repository": {
+      "name": "example-repo-1",
+      "htmlUrl": "https://github.com/example-org-1/example-repo-1"
+    },
+    "author": {
+      "name": "user-6",
+      "htmlUrl": "https://github.com/user-6",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1006?v=4"
+    },
+    "assignees": [],
+    "reviewers": [
+      {
+        "name": "user-7",
+        "htmlUrl": "https://github.com/user-7",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1007?v=4",
+        "comments": 0,
+        "status": "pending"
+      },
+      {
+        "name": "user-8",
+        "htmlUrl": "https://github.com/user-8",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4",
+        "comments": 0,
+        "status": "pending"
+      }
+    ],
+    "title": "PR タイトル 3",
+    "htmlUrl": "https://github.com/example-org-1/example-repo-1/pull/1003",
+    "createdAt": "2026-12-02T03:12:17Z",
+    "updatedAt": "2026-12-02T03:13:19Z",
+    "sourceBranch": "feature-3",
+    "targetBranch": "master",
+    "statusChecks": {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "ci/status-1",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "name": "ci/status-2",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample4",
+    "number": 1004,
+    "owner": {
+      "login": "example-org-1",
+      "htmlUrl": "https://github.com/example-org-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+    },
+    "repository": {
+      "name": "example-repo-1",
+      "htmlUrl": "https://github.com/example-org-1/example-repo-1"
+    },
+    "author": {
+      "name": "user-9",
+      "htmlUrl": "https://github.com/user-9",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1009?v=4"
+    },
+    "assignees": [],
+    "reviewers": [
+      {
+        "name": "user-10",
+        "htmlUrl": "https://github.com/user-10",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1010?v=4",
+        "comments": 0,
+        "status": "pending"
+      },
+      {
+        "name": "user-11",
+        "htmlUrl": "https://github.com/user-11",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1011?v=4",
+        "comments": 0,
+        "status": "pending"
+      }
+    ],
+    "title": "PR タイトル 4",
+    "htmlUrl": "https://github.com/example-org-1/example-repo-1/pull/1004",
+    "createdAt": "2026-12-02T02:23:49Z",
+    "updatedAt": "2026-12-02T02:24:52Z",
+    "sourceBranch": "feature-4",
+    "targetBranch": "master",
+    "statusChecks": {
+      "state": "failure",
+      "checks": [
+        {
+          "name": "ci/status-1",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "ci/status-2",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample5",
+    "number": 1005,
+    "owner": {
+      "login": "example-org-2",
+      "htmlUrl": "https://github.com/example-org-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4"
+    },
+    "repository": {
+      "name": "example-repo-2",
+      "htmlUrl": "https://github.com/example-org-2/example-repo-2"
+    },
+    "author": {
+      "name": "user-12",
+      "htmlUrl": "https://github.com/user-12",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1012?v=4"
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "PR タイトル 5",
+    "htmlUrl": "https://github.com/example-org-2/example-repo-2/pull/1005",
+    "createdAt": "2026-12-02T04:33:09Z",
+    "updatedAt": "2026-12-02T05:33:37Z",
+    "sourceBranch": "feature-5",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "check-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-3",
+          "status": "in_progress"
+        },
+        {
+          "name": "check-4",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-5",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-6",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample6",
+    "number": 1006,
+    "owner": {
+      "login": "example-org-2",
+      "htmlUrl": "https://github.com/example-org-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4"
+    },
+    "repository": {
+      "name": "example-repo-2",
+      "htmlUrl": "https://github.com/example-org-2/example-repo-2"
+    },
+    "author": {
+      "name": "user-13",
+      "htmlUrl": "https://github.com/user-13",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1013?v=4"
+    },
+    "assignees": [
+      {
+        "name": "user-14",
+        "htmlUrl": "https://github.com/user-14",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1014?v=4"
+      }
+    ],
+    "reviewers": [],
+    "title": "PR タイトル 6",
+    "htmlUrl": "https://github.com/example-org-2/example-repo-2/pull/1006",
+    "createdAt": "2026-12-02T03:33:05Z",
+    "updatedAt": "2026-12-02T05:29:11Z",
+    "sourceBranch": "feature-6",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "success",
+      "checks": [
+        {
+          "name": "check-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-3",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-4",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-5",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-6",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample7",
+    "number": 1007,
+    "owner": {
+      "login": "example-org-2",
+      "htmlUrl": "https://github.com/example-org-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4"
+    },
+    "repository": {
+      "name": "example-repo-2",
+      "htmlUrl": "https://github.com/example-org-2/example-repo-2"
+    },
+    "author": {
+      "name": "user-15",
+      "htmlUrl": "https://github.com/user-15",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1015?v=4"
+    },
+    "assignees": [
+      {
+        "name": "user-16",
+        "htmlUrl": "https://github.com/user-16",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1016?v=4"
+      }
+    ],
+    "reviewers": [],
+    "title": "PR タイトル 7",
+    "htmlUrl": "https://github.com/example-org-2/example-repo-2/pull/1007",
+    "createdAt": "2026-10-22T18:14:25Z",
+    "updatedAt": "2026-12-02T05:21:24Z",
+    "sourceBranch": "feature-7",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "failure",
+      "checks": [
+        {
+          "name": "check-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-3",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "check-4",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "check-5",
+          "status": "completed",
+          "conclusion": "cancelled"
+        },
+        {
+          "name": "check-6",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_kwDOexample8",
+    "number": 1008,
+    "owner": {
+      "login": "example-org-2",
+      "htmlUrl": "https://github.com/example-org-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4"
+    },
+    "repository": {
+      "name": "example-repo-2",
+      "htmlUrl": "https://github.com/example-org-2/example-repo-2"
+    },
+    "author": {
+      "name": "user-17",
+      "htmlUrl": "https://github.com/user-17",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1017?v=4"
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "PR タイトル 8",
+    "htmlUrl": "https://github.com/example-org-2/example-repo-2/pull/1008",
+    "createdAt": "2026-12-02T02:50:34Z",
+    "updatedAt": "2026-12-02T05:18:07Z",
+    "sourceBranch": "feature-8",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "pending",
+      "checks": [
+        {
+          "name": "check-1",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-2",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-3",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-4",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-5",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "check-6",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ]
+    }
+  }
+]

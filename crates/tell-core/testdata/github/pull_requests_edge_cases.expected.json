@@ -1,0 +1,260 @@
+[
+  {
+    "id": "PR_edge_1",
+    "number": 1,
+    "owner": {
+      "login": "example-org",
+      "htmlUrl": "https://github.com/example-org",
+      "avatarUrl": ""
+    },
+    "repository": {
+      "name": "edge-repo",
+      "htmlUrl": "https://github.com/example-org/edge-repo"
+    },
+    "author": {
+      "name": "user-1",
+      "htmlUrl": "https://github.com/user-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+    },
+    "assignees": [
+      {
+        "name": "user-2",
+        "htmlUrl": "https://github.com/user-2",
+        "avatarUrl": ""
+      }
+    ],
+    "reviewers": [
+      {
+        "name": "example-team",
+        "htmlUrl": "https://github.com/orgs/example-org/teams/example-team",
+        "avatarUrl": "",
+        "comments": 0,
+        "status": "pending"
+      },
+      {
+        "name": "user-3",
+        "htmlUrl": "https://github.com/user-3",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4",
+        "comments": 2,
+        "status": "approved"
+      },
+      {
+        "name": "user-8",
+        "htmlUrl": "https://github.com/user-8",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4",
+        "comments": 0,
+        "status": "dismissed"
+      },
+      {
+        "name": "user-4",
+        "htmlUrl": "https://github.com/user-4",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4",
+        "comments": 2,
+        "status": "changes_requested"
+      },
+      {
+        "name": "user-5",
+        "htmlUrl": "https://github.com/user-5",
+        "avatarUrl": "",
+        "comments": 1,
+        "status": "dismissed"
+      },
+      {
+        "name": "user-6",
+        "htmlUrl": "https://github.com/user-6",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1006?v=4",
+        "comments": 1,
+        "status": "commented"
+      },
+      {
+        "name": "user-7",
+        "htmlUrl": "https://github.com/user-7",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1007?v=4",
+        "comments": 1,
+        "status": "pending"
+      }
+    ],
+    "title": "レビューの集約",
+    "htmlUrl": "https://github.com/example-org/edge-repo/pull/1",
+    "createdAt": "2026-11-01T00:00:00Z",
+    "updatedAt": "2026-11-02T00:00:00Z",
+    "sourceBranch": "feature-1",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "failure",
+      "checks": [
+        {
+          "name": "ci/success",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "name": "ci/failure",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "ci/error",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "name": "ci/pending",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "name": "ci/expected",
+          "status": "completed",
+          "conclusion": null
+        },
+        {
+          "name": "build",
+          "status": "in_progress"
+        },
+        {
+          "name": "lint",
+          "status": "queued"
+        },
+        {
+          "name": "test",
+          "status": "completed",
+          "conclusion": "timed_out"
+        },
+        {
+          "name": "deploy",
+          "status": "completed",
+          "conclusion": "action_required"
+        },
+        {
+          "name": "docs",
+          "status": "completed",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "approval",
+          "status": "waiting"
+        },
+        {
+          "name": "boot",
+          "status": "completed",
+          "conclusion": "startup_failure"
+        }
+      ]
+    }
+  },
+  {
+    "id": "PR_edge_2",
+    "number": 2,
+    "owner": {
+      "login": "example-org",
+      "htmlUrl": "https://github.com/example-org",
+      "avatarUrl": ""
+    },
+    "repository": {
+      "name": "edge-repo",
+      "htmlUrl": "https://github.com/example-org/edge-repo"
+    },
+    "author": {
+      "name": "unknown",
+      "htmlUrl": "",
+      "avatarUrl": ""
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "欠けた値",
+    "htmlUrl": "https://github.com/example-org/edge-repo/pull/2",
+    "createdAt": "2026-11-03T00:00:00Z",
+    "updatedAt": "2026-11-04T00:00:00Z",
+    "sourceBranch": "feature-2",
+    "targetBranch": "main",
+    "statusChecks": null
+  },
+  {
+    "id": "PR_edge_3",
+    "number": 3,
+    "owner": {
+      "login": "example-org",
+      "htmlUrl": "https://github.com/example-org",
+      "avatarUrl": ""
+    },
+    "repository": {
+      "name": "edge-repo",
+      "htmlUrl": "https://github.com/example-org/edge-repo"
+    },
+    "author": {
+      "name": "user-1",
+      "htmlUrl": "https://github.com/user-1",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "rollup が EXPECTED",
+    "htmlUrl": "https://github.com/example-org/edge-repo/pull/3",
+    "createdAt": "2026-11-05T00:00:00Z",
+    "updatedAt": "2026-11-06T00:00:00Z",
+    "sourceBranch": "feature-3",
+    "targetBranch": "feature-1",
+    "statusChecks": {
+      "state": "pending",
+      "checks": []
+    }
+  },
+  {
+    "id": "PR_edge_4",
+    "number": 4,
+    "owner": {
+      "login": "example-org",
+      "htmlUrl": "https://github.com/example-org",
+      "avatarUrl": ""
+    },
+    "repository": {
+      "name": "edge-repo",
+      "htmlUrl": "https://github.com/example-org/edge-repo"
+    },
+    "author": {
+      "name": "user-2",
+      "htmlUrl": "https://github.com/user-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "rollup が未知の状態で contexts が無い",
+    "htmlUrl": "https://github.com/example-org/edge-repo/pull/4",
+    "createdAt": "2026-11-07T00:00:00Z",
+    "updatedAt": "2026-11-08T00:00:00Z",
+    "sourceBranch": "feature-4",
+    "targetBranch": "main",
+    "statusChecks": {
+      "state": "pending",
+      "checks": []
+    }
+  },
+  {
+    "id": "PR_edge_5",
+    "number": 5,
+    "owner": {
+      "login": "example-org",
+      "htmlUrl": "https://github.com/example-org",
+      "avatarUrl": ""
+    },
+    "repository": {
+      "name": "edge-repo",
+      "htmlUrl": "https://github.com/example-org/edge-repo"
+    },
+    "author": {
+      "name": "user-2",
+      "htmlUrl": "https://github.com/user-2",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+    },
+    "assignees": [],
+    "reviewers": [],
+    "title": "コミットが無い",
+    "htmlUrl": "https://github.com/example-org/edge-repo/pull/5",
+    "createdAt": "2026-11-09T00:00:00Z",
+    "updatedAt": "2026-11-10T00:00:00Z",
+    "sourceBranch": "feature-5",
+    "targetBranch": "main",
+    "statusChecks": null
+  }
+]
