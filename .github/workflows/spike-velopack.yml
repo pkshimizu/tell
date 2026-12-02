@@ -27,13 +27,6 @@ on:
         description: '差分の更新を作るために前の版を取ってくるリポジトリ（owner/name。空なら差分を作らない）'
         required: false
         default: ''
-  # 一時的: main にマージされるまで dispatch できないため、PR の中で署名なしの処理を確かめる。
-  # 確かめたら、マージの前に消す（#228）。
-  pull_request:
-    branches: [main]
-    paths:
-      - spikes/velopack/**
-      - .github/workflows/spike-velopack.yml
 
 permissions:
   contents: read

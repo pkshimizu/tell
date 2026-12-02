@@ -66,11 +66,13 @@ $env:VERSION = '0.0.1'
 | --------------------------- | --------------------------- | ------------------------------------------ |
 | `tell-osx-Setup.pkg`        | `tell-win-Setup.exe`        | インストーラー                             |
 | `tell-osx-Portable.zip`     | `tell-win-Portable.zip`     | ポータブル版（展開して使う）               |
-| `tell-{版}-osx-full.nupkg`  | `tell-{版}-win-full.nupkg`  | 更新用の完全なパッケージ                   |
-| `tell-{版}-osx-delta.nupkg` | `tell-{版}-win-delta.nupkg` | 前の版からの差分（前の版があるときだけ）   |
+| `tell-{版}-osx-full.nupkg`  | `tell-{版}-full.nupkg` ※    | 更新用の完全なパッケージ                   |
+| `tell-{版}-osx-delta.nupkg` | `tell-{版}-delta.nupkg` ※   | 前の版からの差分（前の版があるときだけ）   |
 | `releases.osx.json`         | `releases.win.json`         | 更新の一覧（アプリが読む）                 |
 | `assets.osx.json`           | `assets.win.json`           | 今回作ったファイルの一覧（アップロード用） |
 | `RELEASES-osx`              | `RELEASES`                  | 古い形式の一覧（今の版のアプリは読まない） |
+
+※ Windows の nupkg には、チャンネル名（`win`）が入らない（CI で確かめた。delta は同じ規則のはず）。
 
 Electron 版の `latest.yml` / `latest-mac.yml` / `tell-{版}-*` と名前がぶつからないので、ブリッジの間は
 同じ Release に並べて置ける。
@@ -285,7 +287,7 @@ spctl --assess --verbose --type install tell-osx-Setup.pkg   # accepted / source
 
 1. 「Spike Velopack」を実行する: `version` = `0.0.2`、`update_repo` = `TEST_REPO`、`update_source` = 3 と
    同じ、`previous_repo` = `TEST_REPO`。
-2. artifact に `tell-0.0.2-osx-delta.nupkg` と `tell-0.0.2-win-delta.nupkg` があることを見る。
+2. artifact に `tell-0.0.2-osx-delta.nupkg` と、Windows の `*-delta.nupkg` があることを見る。
 3. 3 と同じ手順で `v0.0.2` の Release を作る（`~/velopack-0.0.2`、タグ `v0.0.2`）。
 4. 入れてある 0.0.1 のアプリで「更新を確認」を押す。再起動して「tell 0.0.2」と出ることを見る。
 5. 差分で更新したかは、Velopack のログで見る。場所はアプリの窓の「ログ:」に出る（macOS:
@@ -311,12 +313,14 @@ spctl --assess --verbose --type install tell-osx-Setup.pkg   # accepted / source
 - 続けて 0.0.2 を作ると `delta.nupkg` ができる
 - できた `.app` が起動して落ちない
 - workflow を `actionlint`（shellcheck つき）で点検
+- PR #230 の中で、一時的に `pull_request` でも動かして、試験用の workflow を Secrets なしで実行した。
+  macOS と Windows の両方のジョブが通り、artifact の `velopack-macos` / `velopack-windows` に署名なしの
+  パッケージが保存された（確かめたあと、`pull_request` の起動は消した）
 
 確かめていないこと（#211 で行う）:
 
 - 署名・公証（証明書が無いため）。`vpk` が Portable の `.app` に公証のチケットを付ける（staple）かも、
   実行して確かめる
-- Windows のスクリプトのローカルでの実行（Windows の環境が無いため。PR の CI での実行は PR に書く）
 - インストールと、GitHub Releases からの更新の受け取り
 - Windows の署名（`--signParams`）。macOS の `vpk` では Windows の署名のオプションが表示されないため、
   オプション名は Windows で `vpk pack -H` を見て確かめる
