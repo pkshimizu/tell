@@ -1,0 +1,41 @@
+// アバター。画像は URL ごとに Rust（crates/tell-app の avatar.rs）が取得してメモリに保存し、
+// 丸く切り抜いて出す。読み込めるまで（読み込めなかったとき）は、人のアイコンを出す。
+import { Theme } from "../theme.slint";
+import { TIcon, IconKind } from "icon.slint";
+
+// URL からアバターの画像を引く。まだ無ければ Rust が取得を始め、空の画像を返す。
+// 届いたら revision を上げるので、revision を引数に渡して式を評価し直させる。
+export global AvatarImages {
+    in property <int> revision;
+    pure callback image(url: string, revision: int) -> image;
+}
+
+export component TAvatar {
+    in property <string> url;
+    in property <length> size: 24px;
+
+    property <image> picture: root.url == "" ? @image-url("") : AvatarImages.image(root.url, AvatarImages.revision);
+    property <bool> has-picture: root.picture.width > 0;
+
+    width: root.size;
+    height: root.size;
+
+    Rectangle {
+        border-radius: root.size / 2;
+        clip: true;
+        background: Theme.divider;
+
+        if root.has-picture: Image {
+            width: root.size;
+            height: root.size;
+            source: root.picture;
+            image-fit: cover;
+        }
+
+        if !root.has-picture: TIcon {
+            kind: IconKind.person;
+            size: root.size * 0.75;
+            color: Theme.text-secondary;
+        }
+    }
+}

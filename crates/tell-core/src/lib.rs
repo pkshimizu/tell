@@ -9,4 +9,5 @@ pub mod github;
 pub mod settings;
 pub mod settings_recovery;
 pub mod update;
+pub mod view_state;
 pub mod window_state;

@@ -1,0 +1,72 @@
+// 左のサイドバー（今の Electron 版の幅 64px の Drawer）。上に画面の切り替え（TSideBarItem を
+// @children で渡す）、下にバージョンと、更新の準備ができたときの Update ボタンを出す。
+import { Theme } from "../theme.slint";
+import { TIconButton, TButton, ButtonVariant } from "button.slint";
+import { IconKind } from "icon.slint";
+import { TText, TextVariant, TextTone } from "text.slint";
+
+export component TSideBarItem {
+    in property <IconKind> icon;
+    in property <string> tooltip;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 56px;
+    TIconButton {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        icon: root.icon;
+        size: 24px;
+        selected: root.selected;
+        tooltip: root.tooltip;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component TSideBar inherits Rectangle {
+    in property <string> version-text;
+    // 空なら Update ボタンを出さない
+    in property <string> update-text;
+    callback update-clicked;
+
+    width: 64px;
+    background: Theme.paper;
+
+    HorizontalLayout {
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 16px;
+            alignment: space-between;
+
+            VerticalLayout {
+                alignment: start;
+                @children
+            }
+
+            VerticalLayout {
+                spacing: 8px;
+                alignment: end;
+                if root.update-text != "": TButton {
+                    text: root.update-text;
+                    variant: ButtonVariant.text;
+                    clicked => {
+                        root.update-clicked();
+                    }
+                }
+                TText {
+                    text: root.version-text;
+                    variant: TextVariant.caption;
+                    tone: TextTone.secondary;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Theme.divider;
+        }
+    }
+}

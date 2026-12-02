@@ -1,0 +1,102 @@
+// ボタンとアイコンボタン。
+import { Button } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { TIcon, IconKind } from "icon.slint";
+import { TooltipBubble } from "tooltip.slint";
+
+// 文字のボタン。primary は強調（MUI の contained）、text は枠の無いボタン（MUI の variant="text"）。
+export enum ButtonVariant { normal, primary, text }
+
+export component TButton {
+    in property <string> text;
+    in property <ButtonVariant> variant: ButtonVariant.normal;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    callback clicked;
+
+    if root.variant != ButtonVariant.text: HorizontalLayout {
+        Button {
+            text: root.text;
+            enabled: root.enabled;
+            primary: root.variant == ButtonVariant.primary;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    if root.variant == ButtonVariant.text: HorizontalLayout {
+        Rectangle {
+            border-radius: Theme.radius;
+            background: text-touch.has-hover && root.enabled ? Theme.hover : transparent;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                Text {
+                    text: root.text;
+                    color: root.enabled ? Theme.primary : Theme.text-disabled;
+                    font-size: Theme.font-size;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            text-touch := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+
+    if root.tooltip != "": Tooltip {
+        TooltipBubble {
+            text: root.tooltip;
+        }
+    }
+}
+
+// アイコンだけのボタン。tooltip で何のボタンかを示す。
+export component TIconButton {
+    in property <IconKind> icon;
+    in property <length> size: 20px;
+    in property <color> color: Theme.text-secondary;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    callback clicked;
+
+    width: root.size + 16px;
+    height: root.size + 16px;
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.selected ? Theme.primary.transparentize(0.85) : touch.has-hover && root.enabled ? Theme.hover : transparent;
+    }
+
+    TIcon {
+        kind: root.icon;
+        size: root.size;
+        color: !root.enabled ? Theme.text-disabled : root.selected ? Theme.primary : root.color;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    if root.tooltip != "": Tooltip {
+        TooltipBubble {
+            text: root.tooltip;
+        }
+    }
+}

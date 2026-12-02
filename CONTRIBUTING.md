@@ -125,9 +125,11 @@ crates/
 ├── tell-core/          # UI にも通信にも依存しないロジック（テストはここに厚く書く）
 └── tell-app/           # 実行ファイル（tell / tell.exe）。build.rs で ui/ をコンパイルする
 ui/
-├── app-window.slint    # ウィンドウ（build.rs の入口）
-├── theme.slint         # 色と文字の大きさ
-├── components/         # 自前の部品
+├── app-window.slint    # ウィンドウ・サイドバー・macOS のメニュー（build.rs の入口）
+├── app-state.slint     # Rust とつなぐ global（画面の状態、トーストの種類 + 値と文言）
+├── theme.slint         # 色と文字の大きさ（ライト / ダーク）
+├── components/         # 自前の部品（ボタン・入力欄・モーダル・トーストなど）
+├── icons/              # アイコンの SVG
 ├── screens/            # 画面（components/ の部品と theme.slint だけを使う）
 └── translations/       # 翻訳の .po（#132。置くと build.rs が組み込む）
 assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
@@ -160,7 +162,9 @@ Electron 版の設定フォルダ（`tell/`）とは分けている。
 ### 動かす・確かめる
 
 ```bash
-# 空のウィンドウが開く（起動時に設定とログのフォルダをログに出す）
+# ウィンドウが開く。開発のビルドでは、サイドバーの Debug（虫のアイコン）に共通の部品の見本があり、
+# テーマを切り替えてライト / ダークの見た目を確かめられる
+# 起動時に設定とログのフォルダをログに出す
 # 注意: Electron 版の設定があると取り込む（PAT は Keychain / 資格情報マネージャーに置く）
 $ cargo run
 

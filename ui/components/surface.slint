@@ -1,6 +1,66 @@
-// 画面の下地。テーマの背景色で塗り、中に置いたものをそのまま並べる。
+// 下地・カード・箱・区切り線・スクロール。
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 
+// 画面の下地。テーマの背景色で塗り、中に置いたものをそのまま並べる。
 export component Surface inherits Rectangle {
     background: Theme.background;
+}
+
+// カード（MUI の Card）。中身は @children で渡し、縦に並べる。
+export component TCard inherits Rectangle {
+    in property <length> content-padding: 16px;
+    in property <length> content-spacing: 8px;
+
+    background: Theme.paper;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.divider;
+
+    VerticalLayout {
+        padding: root.content-padding;
+        spacing: root.content-spacing;
+        @children
+    }
+}
+
+// 説明文などを囲む箱（今の TBox。MUI の boxBackground の色）。
+export component TBox inherits Rectangle {
+    in property <length> content-padding: 16px;
+
+    background: Theme.box-background;
+    border-radius: Theme.radius;
+
+    VerticalLayout {
+        padding: root.content-padding;
+        spacing: 8px;
+        @children
+    }
+}
+
+// 区切り線。横に引く。
+export component TDivider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+}
+
+// 縦にスクロールする領域。中身は @children で渡し、縦に並べる。
+export component TScrollView {
+    in property <length> content-padding: 16px;
+    in property <length> content-spacing: 16px;
+
+    ScrollView {
+        width: root.width;
+        height: root.height;
+        content-width: self.visible-width;
+        content-height: content.preferred-height;
+
+        content := VerticalLayout {
+            width: parent.width;
+            padding: root.content-padding;
+            spacing: root.content-spacing;
+            alignment: start;
+            @children
+        }
+    }
 }

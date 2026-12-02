@@ -1,0 +1,397 @@
+// 開発ビルドだけで出す画面。今は共通の部品の見本（ライト / ダークで見た目を確かめる）。
+// Store の中身の表示は #219 で足す。開発用の画面なので、文言は翻訳しない。
+import { Surface, TScrollView, TCard, TBox, TDivider } from "../components/surface.slint";
+import { TText, TextVariant, TextTone } from "../components/text.slint";
+import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
+import { IconKind } from "../components/icon.slint";
+import { TLink } from "../components/link.slint";
+import { TAvatar } from "../components/avatar.slint";
+import { TTextField, TSelect, TCheckBox, TRadioGroup } from "../components/form.slint";
+import { TDialog, TToast, ToastSeverity, TLinearProgress, TSpinner } from "../components/feedback.slint";
+import { TTooltip } from "../components/tooltip.slint";
+import { Actions } from "../components/actions.slint";
+import { ThemeMode } from "../theme.slint";
+
+export component DebugScreen inherits Surface {
+    in property <ThemeMode> theme-mode;
+    // ダイアログで覆う範囲（ウィンドウの大きさ）
+    in property <length> window-width;
+    in property <length> window-height;
+    callback select-theme(mode: ThemeMode);
+
+    property <string> sample-text;
+    property <string> sample-password;
+    property <bool> sample-checked: true;
+    property <int> sample-radio: 0;
+    property <float> sample-progress: 0.4;
+    property <bool> toast-shown;
+    property <int> toast-serial;
+    property <ToastSeverity> toast-severity: ToastSeverity.success;
+
+    TScrollView {
+        width: root.width;
+        height: root.height;
+        TText {
+            text: "Components";
+            variant: TextVariant.title;
+        }
+
+        TCard {
+            TText {
+                text: "Theme";
+                variant: TextVariant.subtitle;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TButton {
+                    text: "Light";
+                    variant: root.theme-mode == ThemeMode.light ? ButtonVariant.primary : ButtonVariant.normal;
+                    clicked => {
+                        root.select-theme(ThemeMode.light);
+                    }
+                }
+
+                TButton {
+                    text: "Dark";
+                    variant: root.theme-mode == ThemeMode.dark ? ButtonVariant.primary : ButtonVariant.normal;
+                    clicked => {
+                        root.select-theme(ThemeMode.dark);
+                    }
+                }
+
+                TButton {
+                    text: "System";
+                    variant: root.theme-mode == ThemeMode.system ? ButtonVariant.primary : ButtonVariant.normal;
+                    clicked => {
+                        root.select-theme(ThemeMode.system);
+                    }
+                }
+            }
+        }
+
+        TCard {
+            TText {
+                text: "Text";
+                variant: TextVariant.subtitle;
+            }
+
+            TText {
+                text: "Title";
+                variant: TextVariant.title;
+            }
+
+            TText {
+                text: "Subtitle";
+                variant: TextVariant.subtitle;
+            }
+
+            TText {
+                text: "Body";
+            }
+
+            TText {
+                text: "Caption";
+                variant: TextVariant.caption;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                TText {
+                    text: "secondary";
+                    tone: TextTone.secondary;
+                }
+
+                TText {
+                    text: "primary";
+                    tone: TextTone.primary;
+                }
+
+                TText {
+                    text: "success";
+                    tone: TextTone.success;
+                }
+
+                TText {
+                    text: "warning";
+                    tone: TextTone.warning;
+                }
+
+                TText {
+                    text: "error";
+                    tone: TextTone.error;
+                }
+
+                TText {
+                    text: "info";
+                    tone: TextTone.info;
+                }
+
+                TText {
+                    text: "critical";
+                    tone: TextTone.critical;
+                }
+
+                TText {
+                    text: "disabled";
+                    tone: TextTone.disabled;
+                }
+            }
+
+            TDivider { }
+
+            HorizontalLayout {
+                spacing: 12px;
+                alignment: start;
+                TLink {
+                    text: "github.com/pkshimizu/tell";
+                    url: "https://github.com/pkshimizu/tell";
+                }
+
+                TTooltip {
+                    tooltip: "Tooltip on text";
+                    TText {
+                        text: "Hover me";
+                    }
+                }
+            }
+        }
+
+        TCard {
+            TText {
+                text: "Buttons";
+                variant: TextVariant.subtitle;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TButton {
+                    text: "Normal";
+                    tooltip: "Normal button";
+                }
+
+                TButton {
+                    text: "Primary";
+                    variant: ButtonVariant.primary;
+                }
+
+                TButton {
+                    text: "Text";
+                    variant: ButtonVariant.text;
+                }
+
+                TButton {
+                    text: "Disabled";
+                    enabled: false;
+                }
+
+                TIconButton {
+                    icon: IconKind.refresh;
+                    tooltip: "Refresh";
+                }
+
+                TIconButton {
+                    icon: IconKind.copy;
+                    tooltip: "Copy the URL";
+                    clicked => {
+                        Actions.copy-text("https://github.com/pkshimizu/tell");
+                    }
+                }
+
+                TIconButton {
+                    icon: IconKind.open-in-new;
+                    tooltip: "Open in browser";
+                    clicked => {
+                        Actions.open-url("https://github.com/pkshimizu/tell");
+                    }
+                }
+
+                TIconButton {
+                    icon: IconKind.settings;
+                    selected: true;
+                    tooltip: "Selected";
+                }
+            }
+        }
+
+        TCard {
+            TText {
+                text: "Avatar";
+                variant: TextVariant.subtitle;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TAvatar {
+                    url: "https://avatars.githubusercontent.com/u/9919?v=4";
+                    size: 40px;
+                }
+
+                TAvatar {
+                    url: "https://avatars.githubusercontent.com/u/9919?v=4";
+                    size: 24px;
+                }
+
+                // 取得できない URL と、URL が無いとき
+                TAvatar {
+                    url: "https://avatars.githubusercontent.com/u/0?v=4";
+                    size: 40px;
+                }
+
+                TAvatar {
+                    size: 40px;
+                }
+            }
+        }
+
+        TCard {
+            TText {
+                text: "Form";
+                variant: TextVariant.subtitle;
+            }
+
+            TTextField {
+                label: "Text";
+                placeholder: "日本語も入力できる";
+                text <=> root.sample-text;
+            }
+
+            TTextField {
+                label: "Password";
+                password: true;
+                helper-text: "Required";
+                error: root.sample-password == "";
+                text <=> root.sample-password;
+            }
+
+            TSelect {
+                label: "Select";
+                model: ["1 min", "3 min", "5 min", "10 min", "15 min"];
+                current-index: 2;
+            }
+
+            TCheckBox {
+                text: "Checkbox";
+                checked <=> root.sample-checked;
+            }
+
+            TRadioGroup {
+                model: ["First", "Second", "Third"];
+                current-index: root.sample-radio;
+                selected(index) => {
+                    root.sample-radio = index;
+                }
+            }
+        }
+
+        TCard {
+            TText {
+                text: "Feedback";
+                variant: TextVariant.subtitle;
+            }
+
+            TLinearProgress {
+                progress: root.sample-progress;
+            }
+
+            TLinearProgress {
+                indeterminate: true;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TSpinner { }
+
+                TButton {
+                    text: "Progress +10%";
+                    clicked => {
+                        root.sample-progress = root.sample-progress >= 1 ? 0 : root.sample-progress + 0.1;
+                    }
+                }
+
+                TButton {
+                    text: "Open dialog";
+                    clicked => {
+                        sample-dialog.show();
+                    }
+                }
+
+                TButton {
+                    text: "Success toast";
+                    clicked => {
+                        root.toast-severity = ToastSeverity.success;
+                        root.toast-shown = true;
+                        root.toast-serial += 1;
+                    }
+                }
+
+                TButton {
+                    text: "Error toast";
+                    clicked => {
+                        root.toast-severity = ToastSeverity.error;
+                        root.toast-shown = true;
+                        root.toast-serial += 1;
+                    }
+                }
+            }
+
+            TBox {
+                TText {
+                    text: "Box (boxBackground)";
+                }
+            }
+        }
+    }
+
+    TToast {
+        x: 24px;
+        y: root.height - self.height - 24px;
+        text: root.toast-severity == ToastSeverity.success ? "Saved" : "Something went wrong";
+        severity: root.toast-severity;
+        shown: root.toast-shown;
+        serial: root.toast-serial;
+        closed => {
+            root.toast-shown = false;
+        }
+    }
+
+    sample-dialog := TDialog {
+        title: "Dialog";
+        overlay-width: root.window-width;
+        overlay-height: root.window-height;
+
+        TText {
+            text: "A modal dialog. Clicking outside does not close it.";
+            wrap: word-wrap;
+        }
+
+        TTextField {
+            label: "Input in a dialog";
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TButton {
+                text: "Cancel";
+                variant: ButtonVariant.text;
+                clicked => {
+                    sample-dialog.close();
+                }
+            }
+
+            TButton {
+                text: "OK";
+                variant: ButtonVariant.primary;
+                clicked => {
+                    sample-dialog.close();
+                }
+            }
+        }
+    }
+}
