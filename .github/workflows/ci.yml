@@ -54,6 +54,8 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # 依存のビルドがキャッシュされないときでも 10 分弱で終わる。止まったときに長く占有しないよう切る
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -70,6 +72,20 @@ jobs:
           rustup toolchain install
           rustc --version
           cargo --version
+
+      # cargo の依存（レジストリ）とビルド結果をキャッシュする。外部の action を使わず actions/cache で行う。
+      # pull_request のキャッシュは PR ごとに分かれるので、同じ PR の 2 回目以降の push で効く
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
 
       - name: Check formatting
         run: cargo fmt --all --check
