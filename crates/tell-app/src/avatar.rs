@@ -107,7 +107,7 @@ pub fn decode(bytes: &[u8]) -> Result<Pixels, String> {
 }
 
 async fn fetch(client: reqwest::Client, url: String) -> Result<Pixels, String> {
-    let response = client
+    let mut response = client
         .get(&url)
         .send()
         .await
@@ -116,11 +116,31 @@ async fn fetch(client: reqwest::Client, url: String) -> Result<Pixels, String> {
     if !status.is_success() {
         return Err(format!("HTTP {status}"));
     }
-    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err(format!("{} バイトは大きすぎます", bytes.len()));
+    // 上限を超える本文は読まない。Content-Length が無い・偽りのときに備え、読みながらも数える
+    if let Some(length) = response.content_length()
+        && length > MAX_RESPONSE_BYTES as u64
+    {
+        return Err(too_large(length));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? {
+        append_limited(&mut bytes, &chunk, MAX_RESPONSE_BYTES)?;
     }
     decode(&bytes)
+}
+
+fn too_large(length: u64) -> String {
+    format!("{length} バイト以上あり、大きすぎます")
+}
+
+/// 受け取った本文に `chunk` を足す。合計が `limit` を超えたら失敗にする（そこで読むのをやめる）。
+fn append_limited(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), String> {
+    let total = bytes.len().saturating_add(chunk.len());
+    if total > limit {
+        return Err(too_large(total as u64));
+    }
+    bytes.extend_from_slice(chunk);
+    Ok(())
 }
 
 thread_local! {
@@ -216,6 +236,18 @@ mod tests {
         assert!(!is_fetchable(""));
         assert!(!is_fetchable("file:///etc/passwd"));
         assert!(!is_fetchable("avatars.githubusercontent.com/u/1"));
+    }
+
+    #[test]
+    fn stops_reading_when_the_body_exceeds_the_limit() {
+        let mut bytes = Vec::new();
+        append_limited(&mut bytes, b"abc", 5).unwrap();
+        // ちょうど上限までは受け取る
+        append_limited(&mut bytes, b"de", 5).unwrap();
+        assert_eq!(bytes, b"abcde");
+        // 超えたら失敗にし、足さない
+        assert!(append_limited(&mut bytes, b"f", 5).is_err());
+        assert_eq!(bytes, b"abcde");
     }
 
     fn png(width: u32, height: u32) -> Vec<u8> {

@@ -2,18 +2,23 @@
 //!
 //! 復元の決め方（ディスプレイが変わったときに位置を移す、画面外なら中央に置く）は
 //! `tell_core::window_state` にある。ここでは winit からディスプレイの一覧を取り、Slint のウィンドウに
-//! 当てはめる。値はすべて物理ピクセル（winit のディスプレイの座標と、Slint の `Window::position` /
-//! `size` が物理ピクセルのため）。
+//! 当てはめる。
 //!
-//! 保存先は、`settings.json` の読み書き（#216）ができるまでの間、設定フォルダの
-//! `window-state.json` にする。#216 で `settings.json` の `window` に移し、このファイルは読まなくする。
+//! 保存と比較は、OS のデスクトップ全体で 1 つにそろった座標で行う（[`UNITS`]）。winit と Slint は
+//! 物理ピクセルを返すが、macOS の物理ピクセルはディスプレイごとに自分の倍率を掛けた値で、倍率の違う
+//! ディスプレイを並べると範囲が重なる。そのため macOS では倍率で割った論理ピクセル（ポイント）に直して
+//! 扱い、`LogicalPosition` / `LogicalSize` で入れる。Windows の物理ピクセルはデスクトップ全体で
+//! そろっているので、そのまま使う。
+//!
+//! 保存先は、`settings.json` の読み書きができるまでの仮の置き場所として、設定フォルダの
+//! `window-state.json` にする。後の Issue で `settings.json` の `window` に移し、このファイルは読まなくする。
 
 use std::cell::Cell;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use tell_core::window_state::{
     Display, MIN_VALID_HEIGHT, MIN_VALID_WIDTH, Rect, SavedDisplay, WindowState,
     adjust_for_displays, is_window_state_valid,
@@ -141,14 +146,95 @@ fn to_i32(value: u32) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
+/// 保存と比較に使う座標の単位。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Units {
+    /// 倍率で割った論理ピクセル（macOS のポイント）
+    Logical,
+    /// 物理ピクセル
+    Physical,
+}
+
+/// この OS で使う単位。macOS のデスクトップの座標はポイントでそろっており、Windows（Per-Monitor DPI）は
+/// 物理ピクセルでそろっている。
+pub const UNITS: Units = if cfg!(target_os = "macos") {
+    Units::Logical
+} else {
+    Units::Physical
+};
+
+/// 物理ピクセルの値を、保存と比較の単位に直す。`scale_factor` はその値を持つディスプレイ（ウィンドウなら
+/// 今あるディスプレイ）の倍率。
+// 倍率は 1 以上（分からなければ 1 とみなす）なので、割った値は i32 に収まる
+#[allow(clippy::cast_possible_truncation)]
+pub fn to_saved_units(value: i32, scale_factor: f64, units: Units) -> i32 {
+    match units {
+        Units::Logical if scale_factor > 0.0 => (f64::from(value) / scale_factor).round() as i32,
+        Units::Logical | Units::Physical => value,
+    }
+}
+
+/// 物理ピクセルの矩形を、保存と比較の単位に直す。
+pub fn rect_to_saved_units(physical: Rect, scale_factor: f64, units: Units) -> Rect {
+    Rect::new(
+        to_saved_units(physical.x, scale_factor, units),
+        to_saved_units(physical.y, scale_factor, units),
+        to_saved_units(physical.width, scale_factor, units),
+        to_saved_units(physical.height, scale_factor, units),
+    )
+}
+
+/// 保存と比較の単位の位置をウィンドウに入れる。
+fn set_position(window: &slint::Window, x: i32, y: i32) {
+    match UNITS {
+        #[allow(clippy::cast_precision_loss)]
+        Units::Logical => window.set_position(LogicalPosition::new(x as f32, y as f32)),
+        Units::Physical => window.set_position(PhysicalPosition::new(x, y)),
+    }
+}
+
+/// 保存と比較の単位の大きさをウィンドウに入れる。
+fn set_size(window: &slint::Window, width: i32, height: i32) {
+    match UNITS {
+        #[allow(clippy::cast_precision_loss)]
+        Units::Logical => window.set_size(LogicalSize::new(width as f32, height as f32)),
+        Units::Physical => window.set_size(PhysicalSize::new(
+            width.unsigned_abs(),
+            height.unsigned_abs(),
+        )),
+    }
+}
+
+/// ウィンドウの今の位置とサイズ（保存と比較の単位）。
+fn window_rect(window: &slint::Window) -> Rect {
+    let position = window.position();
+    let size = window.size();
+    rect_to_saved_units(
+        Rect::new(
+            position.x,
+            position.y,
+            to_i32(size.width),
+            to_i32(size.height),
+        ),
+        f64::from(window.scale_factor()),
+        UNITS,
+    )
+}
+
+/// ディスプレイの範囲（保存と比較の単位）。winit の macOS のディスプレイの位置と大きさは、そのディスプレイ
+/// 自身の倍率を掛けた物理ピクセルなので、その倍率で割る。
 fn monitor_bounds(monitor: &winit::monitor::MonitorHandle) -> Rect {
     let position = monitor.position();
     let size = monitor.size();
-    Rect::new(
-        position.x,
-        position.y,
-        to_i32(size.width),
-        to_i32(size.height),
+    rect_to_saved_units(
+        Rect::new(
+            position.x,
+            position.y,
+            to_i32(size.width),
+            to_i32(size.height),
+        ),
+        monitor.scale_factor(),
+        UNITS,
     )
 }
 
@@ -215,14 +301,7 @@ impl WindowTracker {
         if window.is_maximized() || window.is_fullscreen() || window.is_minimized() {
             return;
         }
-        let position = window.position();
-        let size = window.size();
-        self.normal.set(Some(Rect::new(
-            position.x,
-            position.y,
-            to_i32(size.width),
-            to_i32(size.height),
-        )));
+        self.normal.set(Some(window_rect(window)));
     }
 
     /// 保存する状態。
@@ -233,16 +312,7 @@ impl WindowTracker {
         if !maximized && !full_screen {
             self.record(window);
         }
-        let normal = self.normal.get().unwrap_or_else(|| {
-            let position = window.position();
-            let size = window.size();
-            Rect::new(
-                position.x,
-                position.y,
-                to_i32(size.width),
-                to_i32(size.height),
-            )
-        });
+        let normal = self.normal.get().unwrap_or_else(|| window_rect(window));
         WindowState {
             x: Some(normal.x),
             y: Some(normal.y),
@@ -265,12 +335,9 @@ pub fn restore_before_show(ui: &AppWindow, saved: Option<&WindowState>) {
         return;
     }
     let window = ui.window();
-    window.set_size(PhysicalSize::new(
-        saved.width.unsigned_abs(),
-        saved.height.unsigned_abs(),
-    ));
+    set_size(window, saved.width, saved.height);
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
-        window.set_position(PhysicalPosition::new(x, y));
+        set_position(window, x, y);
     }
 }
 
@@ -278,18 +345,11 @@ pub fn restore_before_show(ui: &AppWindow, saved: Option<&WindowState>) {
 /// 戻す。
 pub fn finish_restore(ui: &AppWindow, saved: Option<&WindowState>, tracker: &WindowTracker) {
     let window = ui.window();
-    let size = window.size();
-    let plan = plan_restore(
-        saved,
-        &displays(ui),
-        (to_i32(size.width), to_i32(size.height)),
-    );
-    window.set_size(PhysicalSize::new(
-        plan.width.unsigned_abs(),
-        plan.height.unsigned_abs(),
-    ));
+    let current = window_rect(window);
+    let plan = plan_restore(saved, &displays(ui), (current.width, current.height));
+    set_size(window, plan.width, plan.height);
     if let (Some(x), Some(y)) = (plan.x, plan.y) {
-        window.set_position(PhysicalPosition::new(x, y));
+        set_position(window, x, y);
         tracker
             .normal
             .set(Some(Rect::new(x, y, plan.width, plan.height)));
@@ -459,6 +519,78 @@ mod tests {
         let plan = plan_restore(None, &[], (1800, 1560));
         assert_eq!((plan.x, plan.y), (None, None));
         assert_eq!((plan.width, plan.height), (1800, 1560));
+    }
+
+    #[test]
+    fn converts_physical_pixels_to_logical_by_the_scale_factor() {
+        assert_eq!(to_saved_units(2880, 2.0, Units::Logical), 1440);
+        assert_eq!(to_saved_units(-200, 2.0, Units::Logical), -100);
+        assert_eq!(to_saved_units(1801, 2.0, Units::Logical), 901);
+        assert_eq!(to_saved_units(1500, 1.5, Units::Logical), 1000);
+        assert_eq!(to_saved_units(1440, 1.0, Units::Logical), 1440);
+        // 倍率が分からなければ、そのまま
+        assert_eq!(to_saved_units(1440, 0.0, Units::Logical), 1440);
+    }
+
+    #[test]
+    fn keeps_physical_pixels_when_the_os_uses_them() {
+        let rect = Rect::new(-1920, 0, 3840, 2160);
+        assert_eq!(rect_to_saved_units(rect, 2.0, Units::Physical), rect);
+    }
+
+    #[test]
+    fn uses_logical_pixels_on_macos_and_physical_pixels_elsewhere() {
+        let expected = if cfg!(target_os = "macos") {
+            Units::Logical
+        } else {
+            Units::Physical
+        };
+        assert_eq!(UNITS, expected);
+    }
+
+    /// macOS で、Retina のノート（倍率 2、1440×900 ポイント）の右に倍率 1 の外部ディスプレイ
+    /// （3840×2160）を並べたときに winit が返す物理ピクセル。外部ディスプレイの位置は 1440 ポイント
+    /// × 倍率 1 で 1440 になり、ノートの物理の範囲（0〜2880）と重なる。
+    fn mixed_scale_displays() -> Vec<Display> {
+        let laptop = rect_to_saved_units(Rect::new(0, 0, 2880, 1800), 2.0, Units::Logical);
+        let external = rect_to_saved_units(Rect::new(1440, 0, 3840, 2160), 1.0, Units::Logical);
+        vec![
+            display("built-in", laptop, true),
+            display("external", external, false),
+        ]
+    }
+
+    #[test]
+    fn displays_with_different_scale_factors_do_not_overlap_in_logical_pixels() {
+        let displays = mixed_scale_displays();
+        assert_eq!(displays[0].bounds, Rect::new(0, 0, 1440, 900));
+        assert_eq!(displays[1].bounds, Rect::new(1440, 0, 3840, 2160));
+    }
+
+    #[test]
+    fn restores_a_window_on_the_external_display_with_a_different_scale_factor() {
+        let displays = mixed_scale_displays();
+        // 外部ディスプレイ（倍率 1）の x=2000 にあるウィンドウ。物理ピクセルも 2000
+        let saved = WindowState {
+            width: 1000,
+            height: 800,
+            ..saved_on(&displays[1], to_saved_units(2000, 1.0, Units::Logical), 100)
+        };
+        let plan = plan_restore(Some(&saved), &displays, (900, 780));
+        assert_eq!(plan, saved);
+    }
+
+    #[test]
+    fn compares_the_minimum_size_in_logical_pixels_on_a_retina_display() {
+        let displays = mixed_scale_displays();
+        // ノート（倍率 2）で物理 700×500 のウィンドウは論理 350×250 で、小さすぎるので使わない
+        let saved = WindowState {
+            width: to_saved_units(700, 2.0, Units::Logical),
+            height: to_saved_units(500, 2.0, Units::Logical),
+            ..saved_on(&displays[0], 0, 0)
+        };
+        let plan = plan_restore(Some(&saved), &displays, (900, 780));
+        assert_eq!((plan.width, plan.height), (900, 780));
     }
 
     fn temp_dir(name: &str) -> PathBuf {
