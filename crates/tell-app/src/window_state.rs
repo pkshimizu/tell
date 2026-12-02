@@ -10,12 +10,11 @@
 //! 扱い、`LogicalPosition` / `LogicalSize` で入れる。Windows の物理ピクセルはデスクトップ全体で
 //! そろっているので、そのまま使う。
 //!
-//! 保存先は、`settings.json` の読み書きができるまでの仮の置き場所として、設定フォルダの
-//! `window-state.json` にする。後の Issue で `settings.json` の `window` に移し、このファイルは読まなくする。
+//! 保存先は `settings.json` の `window`（`tell_core::settings::Settings::window`）。設定のほかの項目を
+//! 消したり古い値に戻したりしないよう、[`SharedSettings`] を通して保存する。保存を止めているとき
+//! （`SettingsStore::can_save` が偽）や設定フォルダが分からないときは保存しない。
 
 use std::cell::Cell;
-use std::io;
-use std::path::{Path, PathBuf};
 
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
@@ -25,57 +24,26 @@ use tell_core::window_state::{
 };
 
 use crate::AppWindow;
+use crate::shared_settings::{SaveOutcome, SharedSettings};
 
-/// 保存するファイルの名前（設定フォルダの中）。
-pub const FILE_NAME: &str = "window-state.json";
-
-/// ウィンドウの状態を保存するファイル。
-pub struct WindowStateFile {
-    path: PathBuf,
+/// 設定に保存したウィンドウの状態。無ければ `None`（既定の位置に開く）。
+pub fn saved_state(settings: &SharedSettings) -> Option<WindowState> {
+    settings.read(|settings| settings.window.clone())
 }
 
-impl WindowStateFile {
-    pub fn new(config_dir: &Path) -> Self {
-        Self {
-            path: config_dir.join(FILE_NAME),
+/// ウィンドウの状態を `settings.json` の `window` に入れて保存する。ほかの項目は今の値のまま。
+pub fn store_state(settings: &SharedSettings, state: WindowState) -> SaveOutcome {
+    let save = settings
+        .update(|settings| settings.window = Some(state))
+        .save;
+    match &save {
+        SaveOutcome::Skipped => {
+            tracing::warn!("Did not save the window state (saving settings is disabled)");
         }
+        // 失敗は SharedSettings がログに残す
+        SaveOutcome::Unchanged | SaveOutcome::Saved | SaveOutcome::Failed(_) => {}
     }
-
-    /// 読み込む。ファイルが無い・壊れているときは `None`（既定の位置に開く）。
-    pub fn load(&self) -> Option<WindowState> {
-        let text = match std::fs::read_to_string(&self.path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return None,
-            Err(error) => {
-                eprintln!(
-                    "ウィンドウの状態を読めません: {}: {error}",
-                    self.path.display()
-                );
-                return None;
-            }
-        };
-        match serde_json::from_str(&text) {
-            Ok(state) => Some(state),
-            Err(error) => {
-                eprintln!(
-                    "ウィンドウの状態のファイルが壊れています: {}: {error}",
-                    self.path.display()
-                );
-                None
-            }
-        }
-    }
-
-    /// 保存する。書きかけのファイルを残さないよう、一時ファイルに書いてから置き換える。
-    pub fn save(&self, state: &WindowState) -> io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let json = serde_json::to_string_pretty(state).map_err(io::Error::other)?;
-        let temp = self.path.with_extension("json.tmp");
-        std::fs::write(&temp, json)?;
-        std::fs::rename(&temp, &self.path)
-    }
+    save
 }
 
 /// 開くときの状態を決める。
@@ -362,12 +330,9 @@ pub fn finish_restore(ui: &AppWindow, saved: Option<&WindowState>, tracker: &Win
     }
 }
 
-/// 今の状態をファイルに保存する。
-pub fn save(ui: &AppWindow, tracker: &WindowTracker, file: &WindowStateFile) {
-    let state = tracker.snapshot(ui);
-    if let Err(error) = file.save(&state) {
-        eprintln!("ウィンドウの状態を保存できません: {error}");
-    }
+/// 今の状態を `settings.json` の `window` に保存する。
+pub fn save(ui: &AppWindow, tracker: &WindowTracker, settings: &SharedSettings) {
+    store_state(settings, tracker.snapshot(ui));
 }
 
 /// ウィンドウの移動・大きさの変更を見て、[`WindowTracker`] に覚えさせる。
@@ -593,38 +558,136 @@ mod tests {
         assert_eq!((plan.width, plan.height), (900, 780));
     }
 
-    fn temp_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("tell-window-state-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
-    }
+    mod settings_file {
+        use std::fs;
+        use std::path::Path;
 
-    #[test]
-    fn saves_and_loads_the_state() {
-        let dir = temp_dir("roundtrip");
-        let file = WindowStateFile::new(&dir);
-        assert_eq!(file.load(), None);
-        let state = saved_on(&external(), 3000, 100);
-        file.save(&state).unwrap();
-        assert_eq!(file.load(), Some(state.clone()));
-        // 上書きできる
-        let moved = WindowState {
-            is_maximized: true,
-            ..state
-        };
-        file.save(&moved).unwrap();
-        assert_eq!(file.load(), Some(moved));
-        assert!(!dir.join("window-state.json.tmp").exists());
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
+        use tell_core::settings::{ReloadInterval, Settings, SortKey, ThemeMode};
 
-    #[test]
-    fn ignores_a_broken_file() {
-        let dir = temp_dir("broken");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(FILE_NAME), "{ not json").unwrap();
-        assert_eq!(WindowStateFile::new(&dir).load(), None);
-        std::fs::remove_dir_all(&dir).unwrap();
+        use super::*;
+        use crate::settings_store::{SETTINGS_FILE, SettingsStore};
+
+        fn shared_in(dir: &Path) -> std::rc::Rc<SharedSettings> {
+            let mut store = SettingsStore::new(dir);
+            let (settings, _) = store.load();
+            SharedSettings::new(settings, Some(store))
+        }
+
+        fn load(dir: &Path) -> Settings {
+            SettingsStore::new(dir).load().0
+        }
+
+        /// ウィンドウ以外の項目を入れた settings.json を置く。
+        fn write_other_items(dir: &Path) -> Settings {
+            let mut settings = Settings {
+                theme: ThemeMode::Dark,
+                ..Settings::default()
+            };
+            settings.pull_requests.sort_by = SortKey::Author;
+            settings.pull_requests.reload_interval = ReloadInterval::Ten;
+            settings.electron_import = Some(tell_core::settings::ElectronImport {
+                imported_at: "2026-12-02T00:00:00.000Z".into(),
+            });
+            settings
+                .github
+                .add_account(
+                    "id-alice",
+                    tell_core::settings::NewAccount {
+                        login: "alice".into(),
+                        name: None,
+                        html_url: "https://github.com/alice".into(),
+                        avatar_url: None,
+                        expired_at: None,
+                    },
+                )
+                .unwrap();
+            SettingsStore::new(dir).save(&settings).unwrap();
+            settings
+        }
+
+        #[test]
+        fn stores_only_the_window_keeping_the_other_items() {
+            let dir = tempfile::tempdir().unwrap();
+            let others = write_other_items(dir.path());
+            let shared = shared_in(dir.path());
+            let state = saved_on(&external(), 3000, 100);
+
+            assert_eq!(store_state(&shared, state.clone()), SaveOutcome::Saved);
+            let saved = load(dir.path());
+            assert_eq!(
+                saved,
+                Settings {
+                    window: Some(state.clone()),
+                    ..others.clone()
+                }
+            );
+            // 次の起動で同じ値が戻る
+            assert_eq!(saved_state(&shared_in(dir.path())), Some(state.clone()));
+
+            // 動かしてもう一度保存しても、ほかの項目は変わらない
+            let moved = WindowState {
+                is_maximized: true,
+                ..state
+            };
+            store_state(&shared, moved.clone());
+            assert_eq!(
+                load(dir.path()),
+                Settings {
+                    window: Some(moved),
+                    ..others
+                }
+            );
+        }
+
+        #[test]
+        fn keeps_items_changed_after_startup() {
+            let dir = tempfile::tempdir().unwrap();
+            write_other_items(dir.path());
+            let shared = shared_in(dir.path());
+            // 起動のあとに設定の画面でテーマを変えてから、ウィンドウを閉じた
+            shared.update(|settings| settings.theme = ThemeMode::Light);
+            store_state(&shared, saved_on(&laptop(), 0, 0));
+            let saved = load(dir.path());
+            assert_eq!(saved.theme, ThemeMode::Light);
+            assert_eq!(saved.github.accounts.len(), 1);
+        }
+
+        #[test]
+        fn opens_at_the_default_position_without_a_saved_window() {
+            let dir = tempfile::tempdir().unwrap();
+            write_other_items(dir.path());
+            let shared = shared_in(dir.path());
+            let saved = saved_state(&shared);
+            assert_eq!(saved, None);
+            assert_eq!(
+                plan_restore(saved.as_ref(), &[laptop()], (1800, 1560)),
+                plan_restore(None, &[laptop()], (1800, 1560))
+            );
+            // 初めての起動（settings.json が無い）も同じ
+            let empty = tempfile::tempdir().unwrap();
+            assert_eq!(saved_state(&shared_in(empty.path())), None);
+        }
+
+        #[test]
+        fn does_not_overwrite_the_file_when_saving_is_disabled() {
+            let dir = tempfile::tempdir().unwrap();
+            // settings.json がフォルダだと読めず、保存が止まる
+            fs::create_dir(dir.path().join(SETTINGS_FILE)).unwrap();
+            let shared = shared_in(dir.path());
+            assert_eq!(
+                store_state(&shared, saved_on(&laptop(), 0, 0)),
+                SaveOutcome::Skipped
+            );
+            assert!(dir.path().join(SETTINGS_FILE).is_dir());
+        }
+
+        #[test]
+        fn does_not_save_without_a_settings_folder() {
+            let shared = SharedSettings::new(Settings::default(), None);
+            assert_eq!(
+                store_state(&shared, saved_on(&laptop(), 0, 0)),
+                SaveOutcome::Skipped
+            );
+        }
     }
 }

@@ -106,7 +106,7 @@ impl SettingsStore {
             self.path.display()
         );
 
-        let backup = match self.back_up(timestamp) {
+        let backup = match self.back_up(timestamp, &bytes) {
             Ok(backup) => {
                 tracing::error!("Kept the original settings as {}", backup.display());
                 Some(backup)
@@ -140,8 +140,10 @@ impl SettingsStore {
         (settings, LoadStatus::Recovered { backup, issues })
     }
 
-    /// 元のファイルを `settings.json.broken-{timestamp}` に写す。同じ名前があれば番号を付ける。
-    fn back_up(&self, timestamp: &str) -> io::Result<PathBuf> {
+    /// 元のファイル（読み込んだ `bytes`）を `settings.json.broken-{timestamp}` に写す。同じ名前があれば
+    /// 番号を付ける。このあとすぐに `settings.json` を置き換えるので、写したファイルはディスクに書き切る
+    /// （`sync_all`）。
+    fn back_up(&self, timestamp: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         let base = format!("{SETTINGS_FILE}.broken-{timestamp}");
         let dir = &self.backup_dir;
         let mut backup = dir.join(&base);
@@ -150,7 +152,10 @@ impl SettingsStore {
             backup = dir.join(format!("{base}-{number}"));
             number += 1;
         }
-        fs::copy(&self.path, &backup)?;
+        if let Err(error) = write_and_sync(&backup, bytes) {
+            let _ = fs::remove_file(&backup);
+            return Err(error);
+        }
         Ok(backup)
     }
 

@@ -48,7 +48,7 @@ use crate::background::{BackgroundRuntime, SlintDispatcher};
 use crate::credentials::KeyringStore;
 use crate::shared_settings::SharedSettings;
 use crate::store::Store;
-use crate::window_state::{WindowStateFile, WindowTracker};
+use crate::window_state::WindowTracker;
 
 slint::include_modules!();
 
@@ -126,20 +126,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         runtime.handle(),
     );
 
-    // ウィンドウの位置とサイズ
-    let window_file = dirs.as_ref().map(|dirs| WindowStateFile::new(&dirs.config));
-    let saved = window_file.as_ref().and_then(WindowStateFile::load);
+    // ウィンドウの位置とサイズ（settings.json の window）
+    let saved = window_state::saved_state(&shared_settings);
     let tracker = Rc::new(WindowTracker::default());
     window_state::restore_before_show(&ui, saved.as_ref());
 
-    let window_file = Rc::new(window_file);
     let save_window = {
         let weak = ui.as_weak();
         let tracker = Rc::clone(&tracker);
-        let window_file = Rc::clone(&window_file);
+        let shared_settings = Rc::clone(&shared_settings);
         move || {
-            if let (Some(ui), Some(file)) = (weak.upgrade(), window_file.as_ref()) {
-                window_state::save(&ui, &tracker, file);
+            if let Some(ui) = weak.upgrade() {
+                window_state::save(&ui, &tracker, &shared_settings);
             }
         }
     };
