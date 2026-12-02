@@ -106,6 +106,8 @@ pub struct PullRequestScreen {
     in_flight: Option<u64>,
     /// 取得中の取得が、初めての取得か（`Loading` を出すか）
     initial_fetch: bool,
+    /// 一度でも取得を終えたか（失敗しても終えたことにする）。リポジトリが無くなったら戻す
+    fetched_once: bool,
     next_ticket: u64,
     /// 「Only my PRs」。保存しない（起動のたびに ON）
     only_mine: bool,
@@ -126,6 +128,7 @@ impl PullRequestScreen {
             last_fetched_at: None,
             in_flight: None,
             initial_fetch: false,
+            fetched_once: false,
             next_ticket: 0,
             only_mine: true,
             sort_by: settings.pull_requests.sort_by,
@@ -142,7 +145,7 @@ impl PullRequestScreen {
     /// 設定（アカウント・リポジトリ・更新の間隔・並べ替え）の変更を反映する。
     ///
     /// 監視するリポジトリが変わり、1 つ以上あるなら `true` を返す（呼び出し側が取り直す）。
-    /// リポジトリが無くなったら、取得した PR を消す。
+    /// リポジトリが無くなったら、取得した PR を消し、取得中の取得の結果も捨てる。
     pub fn apply_settings(&mut self, settings: &Settings) -> bool {
         self.sort_by = settings.pull_requests.sort_by;
         self.sort_order = settings.pull_requests.sort_order;
@@ -173,6 +176,10 @@ impl PullRequestScreen {
         if self.repositories.is_empty() {
             self.pull_requests.clear();
             self.last_fetched_at = None;
+            self.fetched_once = false;
+            // あとから届いた前の取得の結果で、外したリポジトリの PR を戻さない
+            self.in_flight = None;
+            self.initial_fetch = false;
             return false;
         }
         true
@@ -187,7 +194,7 @@ impl PullRequestScreen {
     pub fn start_fetch(&mut self) -> FetchTicket {
         self.next_ticket += 1;
         self.in_flight = Some(self.next_ticket);
-        self.initial_fetch = self.last_fetched_at.is_none() && self.pull_requests.is_empty();
+        self.initial_fetch = !self.fetched_once;
         FetchTicket(self.next_ticket)
     }
 
@@ -222,6 +229,7 @@ impl PullRequestScreen {
         }
         self.in_flight = None;
         self.initial_fetch = false;
+        self.fetched_once = true;
 
         let first_error = results.iter().find_map(|(_, result)| match result {
             Err(GitHubError::Unauthorized) | Ok(_) => None,
@@ -666,6 +674,37 @@ mod tests {
         screen.finish_fetch(ticket, vec![("me", Err(GitHubError::NotFound))], 2);
         assert_eq!(screen.content(&screen.groups()), Content::Empty);
         assert_eq!(screen.last_fetched_at(), None);
+    }
+
+    #[test]
+    fn loading_is_not_shown_again_after_a_failed_first_fetch() {
+        let mut screen = PullRequestScreen::new(&settings_with(&["app"]));
+        let ticket = screen.start_fetch();
+        screen.finish_fetch(ticket, vec![("me", Err(GitHubError::NotFound))], 2);
+        // 最初の取得が失敗しても、次の取得で Loading に戻さない
+        screen.start_fetch();
+        assert!(screen.is_fetching());
+        assert_eq!(screen.content(&screen.groups()), Content::Empty);
+    }
+
+    #[test]
+    fn results_arriving_after_removing_every_repository_are_discarded() {
+        let mut screen = PullRequestScreen::new(&settings_with(&["app"]));
+        let old = screen.start_fetch();
+        assert!(!screen.apply_settings(&settings_with(&[])));
+        assert!(!screen.is_fetching());
+        // 外す前に始めた取得の結果は捨てる
+        assert_eq!(
+            screen.finish_fetch::<&str>(old, vec![("me", Ok(vec![mine("1")]))], 5),
+            None
+        );
+        assert_eq!(screen.last_fetched_at(), None);
+
+        // 登録し直したら、最初の取得として Loading を出す（古い PR を出さない）
+        assert!(screen.apply_settings(&settings_with(&["app"])));
+        screen.start_fetch();
+        assert!(screen_ids(&screen).is_empty());
+        assert_eq!(screen.content(&screen.groups()), Content::Loading);
     }
 
     #[test]

@@ -23,20 +23,45 @@ export global AppState {
     callback quit();
 }
 
-// トーストの種類。Rust はこれと値（URL など）を渡す。
-// error-message / success-message は、画面の global（PullRequestTexts など）で作った文言を値にそのまま出す。
-export enum ToastKind { copied, copy-failed, open-url-failed, error-message, success-message }
+// トーストの種類。Rust はこれと値（URL・login など）を渡す。
+export enum ToastKind {
+    copied,
+    copy-failed,
+    open-url-failed,
+    // 設定の画面（tell-core の settings_screen::SettingsNotice）
+    account-registered,
+    token-updated,
+    account-deleted,
+    account-already-registered,
+    token-different-account,
+    account-not-found,
+    github-unauthorized,
+    github-rate-limited,
+    github-permission-denied,
+    github-not-found,
+    github-server,
+    github-failed,
+    credential-failed,
+    settings-not-saved,
+}
 
 export global ToastState {
     out property <ToastKind> kind;
     out property <string> value;
+    // 2 つ目の値（登録したアカウントの名前など）
+    out property <string> detail;
     out property <bool> shown;
     // 同じトーストが続いても、消えるまでの時間を数え直すための番号
     out property <int> serial;
 
     public function show(new-kind: ToastKind, new-value: string) {
+        show-with-detail(new-kind, new-value, "");
+    }
+
+    public function show-with-detail(new-kind: ToastKind, new-value: string, new-detail: string) {
         kind = new-kind;
         value = new-value;
+        detail = new-detail;
         shown = true;
         serial += 1;
     }
@@ -48,21 +73,66 @@ export global ToastState {
 
 // 種類 + 値から文言を作る。
 export global Messages {
-    public pure function toast-text(kind: ToastKind, value: string) -> string {
+    public pure function toast-text(kind: ToastKind, value: string, detail: string) -> string {
         if kind == ToastKind.copied {
             return @tr("Copied to clipboard");
         }
         if kind == ToastKind.copy-failed {
             return @tr("Failed to copy to clipboard: {}", value);
         }
-        if kind == ToastKind.error-message || kind == ToastKind.success-message {
-            return value;
+        if kind == ToastKind.account-registered {
+            return @tr("Successfully registered GitHub account: {} ({})", value, detail != "" ? detail : @tr("No name"));
+        }
+        if kind == ToastKind.token-updated {
+            return @tr("Token updated for {}", value);
+        }
+        if kind == ToastKind.account-deleted {
+            return @tr("Account {} has been deleted", value);
+        }
+        if kind == ToastKind.account-already-registered {
+            return @tr("GitHub account '{}' is already registered. Please use a different account or update the existing one.", value);
+        }
+        if kind == ToastKind.token-different-account {
+            return @tr("Token belongs to a different account '{}'. Expected '{}'.", value, detail);
+        }
+        if kind == ToastKind.account-not-found {
+            return @tr("GitHub account with id '{}' not found", value);
+        }
+        if kind == ToastKind.github-unauthorized {
+            return @tr("Authentication failed. Please check your GitHub token in settings.");
+        }
+        if kind == ToastKind.github-rate-limited {
+            if value == "" {
+                return @tr("GitHub API rate limit exceeded. Please try again later.");
+            }
+            return @tr("GitHub API rate limit exceeded. Please wait until {} to continue.", value);
+        }
+        if kind == ToastKind.github-permission-denied {
+            return @tr("Permission denied: {}", value);
+        }
+        if kind == ToastKind.github-not-found {
+            return @tr("Resource not found. Please check your repository settings.");
+        }
+        if kind == ToastKind.github-server {
+            return @tr("GitHub server error. Please try again later.");
+        }
+        if kind == ToastKind.github-failed {
+            return @tr("GitHub API request failed: {}", value);
+        }
+        if kind == ToastKind.credential-failed {
+            return @tr("Failed to access the credential store: {}", value);
+        }
+        if kind == ToastKind.settings-not-saved {
+            if value == "" {
+                return @tr("Settings could not be saved, so this change will be lost when tell restarts.");
+            }
+            return @tr("Failed to save settings: {}", value);
         }
         return @tr("Failed to open the link: {}", value);
     }
 
     public pure function toast-severity(kind: ToastKind) -> ToastSeverity {
-        if kind == ToastKind.copied || kind == ToastKind.success-message {
+        if kind == ToastKind.copied || kind == ToastKind.account-registered || kind == ToastKind.token-updated || kind == ToastKind.account-deleted {
             return ToastSeverity.success;
         }
         return ToastSeverity.error;

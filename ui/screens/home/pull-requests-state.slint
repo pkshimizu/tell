@@ -65,30 +65,6 @@ export struct ListRowData {
     connected-levels: int,
 }
 
-// GitHub の API のエラーの種類（tell-core の github::GitHubError）。
-export enum GitHubErrorKind {
-    unauthorized,
-    // value: 制限が解ける時刻（HH:mm）。分からなければ空
-    rate-limited,
-    // value: GitHub の応答の message
-    permission-denied,
-    not-found,
-    server,
-    // value: HTTP の状態と message
-    http,
-    // value: GraphQL の errors
-    graphql,
-    // value: 詳しいこと
-    invalid-response,
-    network,
-    // 資格情報の保存場所を使えなかった。value: 詳しいこと
-    credential,
-    // 新しい PAT が別のアカウントのもの。value: そのアカウントの login
-    different-account,
-    // アカウントが見つからない
-    account-not-found,
-}
-
 export global PullRequests {
     in property <ListContent> content: ListContent.loading;
     in property <[ListRowData]> rows;
@@ -115,7 +91,7 @@ export global PullRequests {
     callback cancel-token();
 }
 
-// 文言。Rust からも、トーストの文言を作るときに呼ぶ。
+// 文言（相対時刻）。エラーなどのトーストの文言は、設定の画面と同じ ToastKind（app-state.slint）で作る。
 export global PullRequestTexts {
     public pure function relative(time: RelativeTimeData) -> string {
         if !time.known {
@@ -159,51 +135,5 @@ export global PullRequestTexts {
             return @tr("a year");
         }
         return @tr("{} years", time.value);
-    }
-
-    // GitHub の API のエラーの文言（Electron 版の api-repository.ts の handleApiError などと同じ）。
-    // expected は different-account のときの、登録したアカウントの login。
-    public pure function github-error(kind: GitHubErrorKind, value: string, expected: string) -> string {
-        if kind == GitHubErrorKind.unauthorized {
-            return @tr("Authentication failed. Please check your GitHub token in settings.");
-        }
-        if kind == GitHubErrorKind.rate-limited {
-            if value == "" {
-                return @tr("GitHub API rate limit exceeded. Please try again later.");
-            }
-            return @tr("GitHub API rate limit exceeded. Please wait until {} to continue.", value);
-        }
-        if kind == GitHubErrorKind.permission-denied {
-            return @tr("Permission denied: {}", value);
-        }
-        if kind == GitHubErrorKind.not-found {
-            return @tr("Resource not found. Please check your repository settings.");
-        }
-        if kind == GitHubErrorKind.server {
-            return @tr("GitHub server error. Please try again later.");
-        }
-        if kind == GitHubErrorKind.http {
-            return @tr("GitHub API request failed: {}", value);
-        }
-        if kind == GitHubErrorKind.graphql {
-            return @tr("GraphQL errors: {}", value);
-        }
-        if kind == GitHubErrorKind.invalid-response {
-            return @tr("Invalid response from GitHub: {}", value);
-        }
-        if kind == GitHubErrorKind.network {
-            return @tr("Failed to connect to GitHub: {}", value);
-        }
-        if kind == GitHubErrorKind.credential {
-            return @tr("Failed to save the token: {}", value);
-        }
-        if kind == GitHubErrorKind.different-account {
-            return @tr("Token belongs to a different account '{}'. Expected '{}'.", value, expected);
-        }
-        return @tr("GitHub account not found");
-    }
-
-    public pure function token-updated(login: string) -> string {
-        return @tr("Token updated for {}", login);
     }
 }

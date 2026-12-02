@@ -11,7 +11,8 @@ use slint::ComponentHandle;
 use tell_core::settings::ThemeMode as CoreThemeMode;
 use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 
-use crate::{AppState, AppWindow, Screen, Theme, ThemeMode, theme};
+use crate::shared_settings::SharedSettings;
+use crate::{AppState, AppWindow, Screen, Theme, ThemeMode, settings_screen, theme};
 
 pub struct Store {
     state: RefCell<ViewState>,
@@ -52,12 +53,13 @@ impl Store {
         app.set_debug_enabled(state.debug_enabled());
         app.set_theme_mode(to_ui_theme(state.theme()));
         app.set_update_ready(state.shows_update_button());
+        settings_screen::sync_update_card(&ui, state.update());
         ui.global::<Theme>().invoke_set_dark(state.is_dark());
     }
 }
 
-/// `AppState` のコールバックを、ストアにつなぐ。
-pub fn install(ui: &AppWindow, store: &Rc<Store>) {
+/// `AppState` のコールバックを、ストアにつなぐ。選んだテーマは共有の設定に保存する。
+pub fn install(ui: &AppWindow, store: &Rc<Store>, settings: &Rc<SharedSettings>) {
     let app = ui.global::<AppState>();
 
     let weak_store = Rc::downgrade(store);
@@ -69,9 +71,14 @@ pub fn install(ui: &AppWindow, store: &Rc<Store>) {
 
     let weak_store = Rc::downgrade(store);
     let weak_ui = ui.as_weak();
+    let weak_settings = Rc::downgrade(settings);
     app.on_select_theme(move |mode| {
+        let mode = from_ui_theme(mode);
         if let (Some(store), Some(ui)) = (weak_store.upgrade(), weak_ui.upgrade()) {
-            theme::select(&ui, &store, from_ui_theme(mode));
+            theme::select(&ui, &store, mode);
+        }
+        if let Some(settings) = weak_settings.upgrade() {
+            settings.update(|settings| settings.theme = mode);
         }
     });
 }

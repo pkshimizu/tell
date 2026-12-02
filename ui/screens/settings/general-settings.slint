@@ -1,0 +1,113 @@
+// 設定の画面の General（テーマとアップデート）。今の Electron 版の settings/index.tsx・
+// theme-toggle.tsx・update-card.tsx と同じ文言。
+import { TScrollView, TCard, TBox } from "../../components/surface.slint";
+import { TText, TextVariant } from "../../components/text.slint";
+import { TRadioGroup } from "../../components/form.slint";
+import { TButton, ButtonVariant } from "../../components/button.slint";
+import { TLinearProgress } from "../../components/feedback.slint";
+import { TLink } from "../../components/link.slint";
+import { ThemeMode } from "../../theme.slint";
+import { SettingsState, UpdatePhase } from "settings-state.slint";
+
+export component GeneralSettings {
+    in property <ThemeMode> theme-mode;
+    // 今の版（v を付けない）
+    in property <string> version;
+    callback select-theme(mode: ThemeMode);
+
+    // ラジオの並び（今の Electron 版と同じ Light / Dark / System の順）
+    property <int> theme-index: root.theme-mode == ThemeMode.light ? 0 : root.theme-mode == ThemeMode.dark ? 1 : 2;
+    property <UpdatePhase> phase: SettingsState.update-phase;
+
+    TScrollView {
+        width: root.width;
+        height: root.height;
+        TText {
+            text: @tr("General");
+            variant: TextVariant.title;
+        }
+
+        TCard {
+            content-spacing: 16px;
+            TText {
+                text: @tr("Theme Settings");
+                variant: TextVariant.subtitle;
+            }
+
+            TRadioGroup {
+                model: [@tr("Light Mode"), @tr("Dark Mode"), @tr("System")];
+                current-index: root.theme-index;
+                selected(index) => {
+                    root.select-theme(index == 0 ? ThemeMode.light : index == 1 ? ThemeMode.dark : ThemeMode.system);
+                }
+            }
+
+            TBox {
+                TText {
+                    text: root.theme-mode == ThemeMode.light ? @tr("Use light theme with bright background")
+                        : root.theme-mode == ThemeMode.dark ? @tr("Use dark theme with dark background")
+                        : @tr("Automatically switch theme based on system settings");
+                }
+            }
+        }
+
+        TCard {
+            content-spacing: 16px;
+            TText {
+                text: @tr("Updates");
+                variant: TextVariant.subtitle;
+            }
+
+            TText {
+                text: @tr("Current version: v{}", root.version);
+            }
+
+            TText {
+                wrap: word-wrap;
+                text: root.phase == UpdatePhase.unsupported-development ? @tr("Updates are disabled in development mode.")
+                    : root.phase == UpdatePhase.unsupported-mas ? @tr("Updates are delivered through the Mac App Store.")
+                    : root.phase == UpdatePhase.unsupported-not-installed ? @tr("This build does not receive updates. Install tell from GitHub Releases to get updates.")
+                    : root.phase == UpdatePhase.checking ? @tr("Checking for updates...")
+                    : root.phase == UpdatePhase.up-to-date ? @tr("tell is up to date.")
+                    : root.phase == UpdatePhase.downloading ? @tr("Downloading v{}... {}%", SettingsState.update-version, round(SettingsState.update-percent))
+                    : root.phase == UpdatePhase.ready ? @tr("v{} is ready. Restart tell to update, or it will be installed when you quit.", SettingsState.update-version)
+                    : root.phase == UpdatePhase.error ? @tr("Could not update: {}", SettingsState.update-error)
+                    : @tr("Updates are checked automatically.");
+            }
+
+            if root.phase == UpdatePhase.downloading: HorizontalLayout {
+                alignment: start;
+                TLinearProgress {
+                    width: 320px;
+                    progress: SettingsState.update-percent / 100;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: start;
+                TButton {
+                    text: @tr("Check for updates");
+                    enabled: SettingsState.can-check-update && !SettingsState.checking-update;
+                    clicked => {
+                        SettingsState.check-update();
+                    }
+                }
+
+                if root.phase == UpdatePhase.ready: TButton {
+                    text: @tr("Restart to update");
+                    variant: ButtonVariant.primary;
+                    clicked => {
+                        SettingsState.install-update();
+                    }
+                }
+
+                // リリースノートは本文を描画せず、GitHub の Release ページへのリンクにとどめる
+                if SettingsState.release-notes-version != "": TLink {
+                    text: @tr("Release notes");
+                    url: "https://github.com/pkshimizu/tell/releases/tag/v\{SettingsState.release-notes-version}";
+                }
+            }
+        }
+    }
+}

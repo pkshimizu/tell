@@ -1,0 +1,45 @@
+// 一覧の部品: 画面の中の切り替えに使う項目（今の TList の、アイコンと文字の項目）。
+import { Theme } from "../theme.slint";
+import { TIcon, IconKind } from "icon.slint";
+
+// アイコンと文字の項目。選んでいる項目は色を付ける（MUI の ListItemButton の selected）。
+export component TListItem {
+    in property <IconKind> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+
+    min-height: 44px;
+
+    Rectangle {
+        border-radius: Theme.radius;
+        background: root.selected ? Theme.primary.transparentize(0.88) : touch.has-hover ? Theme.hover : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 16px;
+        alignment: start;
+        TIcon {
+            y: (parent.height - self.height) / 2;
+            kind: root.icon;
+            size: 24px;
+            color: root.selected ? Theme.primary : Theme.text-secondary;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

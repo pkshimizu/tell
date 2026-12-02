@@ -1,0 +1,408 @@
+// 設定の画面の GitHub（自動の更新の間隔、アカウントの登録・一覧、リポジトリの選択）。今の Electron 版の
+// settings/github.tsx と features/settings/github/ と同じ文言。
+import { TScrollView, TDivider } from "../../components/surface.slint";
+import { TText, TextVariant, TextTone } from "../../components/text.slint";
+import { TTextField, TSelect } from "../../components/form.slint";
+import { TButton, TIconButton, ButtonVariant } from "../../components/button.slint";
+import { TDialog, TSpinner } from "../../components/feedback.slint";
+import { TLink } from "../../components/link.slint";
+import { TAvatar } from "../../components/avatar.slint";
+import { TIcon, IconKind } from "../../components/icon.slint";
+import { SettingsState, SettingsDialog, RepositoryListStatus } from "settings-state.slint";
+
+export component GithubSettings {
+    // ダイアログで覆う範囲（ウィンドウの大きさ）
+    in property <length> window-width;
+    in property <length> window-height;
+
+    // 入力欄の値（ダイアログの中の入力欄は、双方向の束縛で外に出す）
+    property <string> register-token;
+    property <string> dialog-token;
+    property <string> repository-keyword;
+    property <int> interval-index: SettingsState.reload-interval-index;
+    property <int> owner-index: -1;
+
+    property <SettingsDialog> dialog: SettingsState.dialog;
+    changed dialog => {
+        if root.dialog == SettingsDialog.update-token {
+            root.dialog-token = "";
+            token-dialog.show();
+        } else {
+            token-dialog.close();
+        }
+        if root.dialog == SettingsDialog.delete-account {
+            delete-dialog.show();
+        } else {
+            delete-dialog.close();
+        }
+        if root.dialog == SettingsDialog.repositories {
+            root.owner-index = -1;
+            root.repository-keyword = "";
+            repository-dialog.show();
+        } else {
+            repository-dialog.close();
+        }
+    }
+
+    property <int> register-serial: SettingsState.register-serial;
+    changed register-serial => {
+        root.register-token = "";
+    }
+
+    function register() {
+        SettingsState.register-account(root.register-token);
+    }
+
+    function update-token() {
+        SettingsState.update-token(root.dialog-token);
+    }
+
+    TScrollView {
+        width: root.width;
+        height: root.height;
+        TText {
+            text: @tr("GitHub Settings");
+            variant: TextVariant.title;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            TText {
+                text: @tr("Pull Request Reload Interval:");
+            }
+
+            TSelect {
+                model: [@tr("1 min"), @tr("3 min"), @tr("5 min"), @tr("10 min"), @tr("15 min")];
+                current-index <=> root.interval-index;
+                selected(index) => {
+                    SettingsState.select-reload-interval(index);
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 16px;
+            TTextField {
+                horizontal-stretch: 1;
+                label: @tr("Personal Access Token");
+                placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+                password: true;
+                enabled: !SettingsState.registering;
+                text <=> root.register-token;
+                error: SettingsState.register-token-missing;
+                helper-text: SettingsState.register-token-missing ? @tr("GitHub Personal Access Token is a required field") : "";
+                edited => {
+                    SettingsState.register-token-missing = false;
+                }
+                accepted => {
+                    root.register();
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: 8px;
+                    TButton {
+                        text: @tr("Register");
+                        variant: ButtonVariant.primary;
+                        enabled: !SettingsState.registering;
+                        clicked => {
+                            root.register();
+                        }
+                    }
+
+                    if SettingsState.registering: TSpinner {
+                        size: 20px;
+                    }
+                }
+            }
+        }
+
+        for account in SettingsState.accounts: VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 16px;
+                TAvatar {
+                    url: account.avatar-url;
+                    size: 56px;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    TLink {
+                        text: account.login;
+                        url: account.html-url;
+                        variant: TextVariant.subtitle;
+                    }
+
+                    if account.name != "": TText {
+                        text: account.name;
+                    }
+                }
+
+                VerticalLayout {
+                    width: 160px;
+                    alignment: center;
+                    TText {
+                        text: @tr("Expires date");
+                    }
+
+                    TText {
+                        text: account.expires != "" ? account.expires : @tr("No expires");
+                    }
+                }
+
+                VerticalLayout {
+                    width: 120px;
+                    alignment: center;
+                    TButton {
+                        text: @tr("Update Token");
+                        clicked => {
+                            SettingsState.open-update-token(account.id);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    width: 120px;
+                    alignment: center;
+                    TButton {
+                        text: @tr("Repositories");
+                        clicked => {
+                            SettingsState.open-repositories(account.id);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    TIconButton {
+                        icon: IconKind.delete;
+                        tooltip: @tr("Delete");
+                        clicked => {
+                            SettingsState.open-delete-account(account.id);
+                        }
+                    }
+                }
+            }
+
+            for repository in account.repositories: HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                TIcon {
+                    y: (parent.height - self.height) / 2;
+                    kind: IconKind.github;
+                    size: 20px;
+                }
+
+                TLink {
+                    text: "\{repository.owner-login}/\{repository.name}";
+                    url: repository.html-url;
+                }
+
+                TIconButton {
+                    icon: IconKind.close;
+                    size: 16px;
+                    tooltip: @tr("Remove");
+                    clicked => {
+                        SettingsState.remove-repository(account.id, repository.owner-login, repository.name);
+                    }
+                }
+            }
+        }
+    }
+
+    token-dialog := TDialog {
+        title: @tr("Update Token");
+        overlay-width: root.window-width;
+        overlay-height: root.window-height;
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            TText {
+                text: @tr("Update the Personal Access Token for");
+            }
+
+            TText {
+                text: SettingsState.dialog-login;
+                font-weight: 700;
+            }
+        }
+
+        TTextField {
+            label: @tr("New Personal Access Token");
+            placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+            password: true;
+            enabled: !SettingsState.dialog-processing;
+            text <=> root.dialog-token;
+            error: SettingsState.dialog-token-missing;
+            helper-text: SettingsState.dialog-token-missing ? @tr("GitHub Personal Access Token is a required field") : "";
+            edited => {
+                SettingsState.dialog-token-missing = false;
+            }
+            accepted => {
+                root.update-token();
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            if SettingsState.dialog-processing: TSpinner {
+                size: 20px;
+            }
+            TButton {
+                text: @tr("Cancel");
+                variant: ButtonVariant.text;
+                enabled: !SettingsState.dialog-processing;
+                clicked => {
+                    SettingsState.close-dialog();
+                }
+            }
+
+            TButton {
+                text: @tr("Update");
+                variant: ButtonVariant.primary;
+                enabled: !SettingsState.dialog-processing;
+                clicked => {
+                    root.update-token();
+                }
+            }
+        }
+    }
+
+    delete-dialog := TDialog {
+        title: @tr("Delete Account");
+        overlay-width: root.window-width;
+        overlay-height: root.window-height;
+
+        TText {
+            text: @tr("Are you sure you want to delete the following account?");
+            wrap: word-wrap;
+        }
+
+        TText {
+            text: SettingsState.dialog-login;
+            font-weight: 700;
+        }
+
+        TText {
+            text: @tr("This will remove the account and all associated repository settings.");
+            variant: TextVariant.caption;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TButton {
+                text: @tr("Cancel");
+                variant: ButtonVariant.text;
+                clicked => {
+                    SettingsState.close-dialog();
+                }
+            }
+
+            TButton {
+                text: @tr("Delete");
+                variant: ButtonVariant.primary;
+                clicked => {
+                    SettingsState.delete-account();
+                }
+            }
+        }
+    }
+
+    repository-dialog := TDialog {
+        title: @tr("Select Repository");
+        dialog-width: 600px;
+        overlay-width: root.window-width;
+        overlay-height: root.window-height;
+
+        TSelect {
+            label: @tr("Organization");
+            model: SettingsState.owners;
+            current-index <=> root.owner-index;
+            selected(index) => {
+                SettingsState.select-owner(index);
+            }
+        }
+
+        Rectangle {
+            height: 420px;
+
+            if SettingsState.repository-status == RepositoryListStatus.loading: TSpinner {
+                size: 40px;
+            }
+
+            if SettingsState.repository-status == RepositoryListStatus.empty: TText {
+                text: @tr("No repositories found");
+            }
+
+            if SettingsState.repository-status == RepositoryListStatus.select-owner: TText {
+                text: @tr("Select an organization to view repositories");
+            }
+
+            if SettingsState.repository-status == RepositoryListStatus.list: VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 8px;
+                TText {
+                    text: @tr("Repositories");
+                    variant: TextVariant.caption;
+                    tone: TextTone.secondary;
+                }
+
+                TTextField {
+                    text <=> root.repository-keyword;
+                    edited(keyword) => {
+                        SettingsState.filter-repositories(keyword);
+                    }
+                }
+
+                TScrollView {
+                    vertical-stretch: 1;
+                    content-padding: 0px;
+                    content-spacing: 0px;
+                    for choice in SettingsState.repositories: VerticalLayout {
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            spacing: 8px;
+                            TText {
+                                horizontal-stretch: 1;
+                                text: choice.name;
+                            }
+
+                            TButton {
+                                text: choice.registered ? @tr("Remove") : @tr("Add");
+                                clicked => {
+                                    SettingsState.toggle-repository(choice.name);
+                                }
+                            }
+                        }
+
+                        TDivider { }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            TButton {
+                text: @tr("Close");
+                variant: ButtonVariant.text;
+                clicked => {
+                    SettingsState.close-dialog();
+                }
+            }
+        }
+    }
+}

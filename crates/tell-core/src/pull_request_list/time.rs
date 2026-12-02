@@ -190,14 +190,6 @@ pub fn format_date_time(timestamp: Timestamp, utc_offset_seconds: i32) -> String
     )
 }
 
-/// 時刻の書式 `HH:mm`（24 時間）。レート制限が解ける時刻に使う（Electron 版の
-/// `toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })` に当たる）。
-pub fn format_hour_minute(timestamp: Timestamp, utc_offset_seconds: i32) -> String {
-    let local = timestamp + i64::from(utc_offset_seconds) * SECOND;
-    let time = local.rem_euclid(DAY);
-    format!("{:02}:{:02}", time / HOUR, time % HOUR / MINUTE)
-}
-
 /// 更新時刻の色の区分（Electron 版の `getUpdateTimeColor`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateTimeColor {
@@ -636,14 +628,6 @@ mod tests {
                 "diff {diff} ms"
             );
         }
-    }
-
-    #[test]
-    fn formats_hour_and_minute_in_local_time() {
-        let time = at("2026-01-01T23:05:59Z");
-        assert_eq!(format_hour_minute(time, 0), "23:05");
-        assert_eq!(format_hour_minute(time, 9 * 3600), "08:05");
-        assert_eq!(format_hour_minute(time, -5 * 3600), "18:05");
     }
 
     #[test]

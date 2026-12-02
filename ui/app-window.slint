@@ -12,10 +12,12 @@ import { Actions, EditCommand, EditAction } from "components/actions.slint";
 import { AvatarImages } from "components/avatar.slint";
 import { HomeScreen, PullRequests, PullRequestTexts } from "screens/home-screen.slint";
 import { SettingsScreen } from "screens/settings-screen.slint";
+import { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase } from "screens/settings/settings-state.slint";
 import { DebugScreen } from "screens/debug-screen.slint";
 
 export { Theme, ThemeMode, AppState, Screen, ToastState, ToastKind, Actions, AvatarImages }
 export { PullRequests, PullRequestTexts }
+export { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase }
 
 export component AppWindow inherits Window {
     title: "tell";
@@ -160,6 +162,9 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 visible: AppState.screen == Screen.settings;
                 theme-mode: AppState.theme-mode;
+                version: AppState.version;
+                window-width: root.width;
+                window-height: root.height;
                 select-theme(mode) => {
                     AppState.select-theme(mode);
                 }
@@ -183,7 +188,7 @@ export component AppWindow inherits Window {
         // サイドバーの右、画面の左下（MUI の Snackbar の既定の位置）
         x: 64px + 24px;
         y: root.height - self.height - 24px;
-        text: Messages.toast-text(ToastState.kind, ToastState.value);
+        text: Messages.toast-text(ToastState.kind, ToastState.value, ToastState.detail);
         severity: Messages.toast-severity(ToastState.kind);
         shown: ToastState.shown;
         serial: ToastState.serial;

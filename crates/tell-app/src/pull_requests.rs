@@ -5,9 +5,12 @@
 //!
 //! - 1 秒ごとのタイマーで自動更新を数え、画面（global の `PullRequests`）に値を入れ直す
 //! - PR の取得とトークンの確かめを、別スレッド（[`Background`]）で行う
-//! - 並べ替えの変更を設定（[`AppSettings`]）に保存し、設定の変更（アカウント・リポジトリ・更新の
-//!   間隔）を一覧に反映する
-//! - エラーをトーストで、認証エラーをトークンの更新のダイアログで知らせる
+//! - 並べ替えの変更を共有の設定（[`SharedSettings`]）に保存し、設定の変更（アカウント・リポジトリ・
+//!   更新の間隔。設定の画面での変更を含む）を [`SharedSettings::subscribe`] で受けて一覧に反映する
+//! - トークンの更新は設定の画面と同じ処理（`settings_screen::fetch_account` で確かめ、
+//!   [`settings_actions::update_token`] で保存）を使う
+//! - エラーは設定の画面と同じトースト（`settings_screen::show_notice`）で、認証エラーはトークンの
+//!   更新のダイアログで知らせる
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,21 +23,21 @@ use tell_core::github::{GitHubError, OtherError, PullRequestState, PullRequestUs
 use tell_core::pull_request_list::view::{CheckIcon, ListRow, build_rows};
 use tell_core::pull_request_list::{
     Content, FetchNotice, FetchTicket, PullRequestScreen, RelativeTime, RelativeTimeKind,
-    Timestamp, UpdateTimeColor, format_hour_minute,
+    Timestamp, UpdateTimeColor,
 };
-use tell_core::settings::{Settings, SettingsError, SortKey, SortOrder};
+use tell_core::settings::{Settings, SortKey, SortOrder};
+use tell_core::settings_screen::{SettingsNotice, normalize_token};
 
-use crate::app_settings::AppSettings;
 use crate::avatar;
 use crate::background::Background;
-use crate::credentials::{CredentialStore, GITHUB_SERVICE, Secret};
+use crate::credentials::{CredentialStore, Secret};
 use crate::github_client::{AccountPullRequestsRequest, GitHubClient};
-use crate::system::show_toast;
-use crate::token_update::{TokenUpdateError, VerifiedToken, save_token, verify_token};
+use crate::settings_actions;
+use crate::settings_screen::{FetchedAccount, client_unavailable, fetch_account, show_notice};
+use crate::shared_settings::SharedSettings;
 use crate::{
-    AppWindow, CheckData, CheckIconKind, GitHubErrorKind, ListContent, ListRowData,
-    PullRequestTexts, PullRequests, RelativeKind, RelativeTimeData, ReviewStatusKind, ReviewerData,
-    ToastKind, UpdateColor, UserData,
+    AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PullRequests, RelativeKind,
+    RelativeTimeData, ReviewStatusKind, ReviewerData, UpdateColor, UserData,
 };
 
 /// トークンの更新のダイアログの状態。
@@ -52,7 +55,7 @@ struct TokenDialog {
 pub struct PullRequestsView {
     ui: slint::Weak<AppWindow>,
     screen: RefCell<PullRequestScreen>,
-    settings: Rc<AppSettings>,
+    settings: Rc<SharedSettings>,
     credentials: Arc<dyn CredentialStore>,
     /// 作れなかったときは `None`（取得しようとするとエラーを出す）
     client: Option<GitHubClient>,
@@ -78,7 +81,7 @@ fn with_view(action: impl FnOnce(&Rc<PullRequestsView>)) {
 /// 画面をつなぎ、最初の取得を始める。
 pub fn install(
     ui: &AppWindow,
-    settings: Rc<AppSettings>,
+    settings: Rc<SharedSettings>,
     credentials: Arc<dyn CredentialStore>,
     background: Background,
 ) {
@@ -128,6 +131,7 @@ pub fn install(
         });
     });
 
+    // 設定の画面での変更（アカウント・リポジトリ・更新の間隔）も、ここで受けてすぐ反映する
     settings.subscribe(|settings| with_view(|view| view.settings_changed(settings)));
 
     view.timer
@@ -162,10 +166,13 @@ impl PullRequestsView {
         let (sort_by, sort_order) = (sort_key_of(key_index), sort_order_of(order_index));
         self.screen.borrow_mut().set_sort(sort_by, sort_order);
         // 並べ替えは保存する（設定の変更の知らせで render される）
-        self.settings.update(|settings| {
+        let updated = self.settings.update(|settings| {
             settings.pull_requests.sort_by = sort_by;
             settings.pull_requests.sort_order = sort_order;
         });
+        if let Err(notice) = settings_actions::check_saved(&updated.save) {
+            self.notify(&notice);
+        }
         self.render();
     }
 
@@ -179,7 +186,7 @@ impl PullRequestsView {
                 screen.start_fetch()
             }
         };
-        let accounts = accounts_to_fetch(&self.settings.get());
+        let accounts = self.settings.read(accounts_to_fetch);
         let Some(client) = self.client.clone() else {
             let error = GitHubError::Other(OtherError::Network {
                 detail: "the HTTP client is unavailable".to_owned(),
@@ -194,7 +201,9 @@ impl PullRequestsView {
                 let requests: Vec<_> = accounts
                     .into_iter()
                     .map(|(account_id, repositories)| {
-                        let token = read_token(credentials.as_ref(), &account_id);
+                        // 読めないとき（PAT が無い・資格情報の保存場所を使えない）は認証エラーにする
+                        let token =
+                            settings_actions::token_of(credentials.as_ref(), &account_id).ok();
                         (account_id, token, repositories)
                     })
                     .collect();
@@ -234,45 +243,45 @@ impl PullRequestsView {
             Result<Vec<tell_core::github::PullRequest>, GitHubError>,
         )>,
     ) {
-        let (now, offset) = clock();
+        let (now, _) = clock();
         let notice = self.screen.borrow_mut().finish_fetch(ticket, results, now);
         match notice {
             Some(FetchNotice::AuthFailed { accounts }) => self.open_token_dialog(&accounts),
-            Some(FetchNotice::Error(error)) => self.show_github_error(&error, offset),
+            Some(FetchNotice::Error(error)) => self.notify(&SettingsNotice::GitHub(error)),
             None => {}
         }
         self.render();
     }
 
     fn open_token_dialog(&self, failed_accounts: &[String]) {
-        let settings = self.settings.get();
+        let accounts: Vec<(String, SharedString)> = self.settings.read(|settings| {
+            settings
+                .github
+                .accounts
+                .iter()
+                .map(|account| (account.id.clone(), account.login.as_str().into()))
+                .collect()
+        });
         let mut dialog = self.dialog.borrow_mut();
         if dialog.open {
             return;
         }
-        dialog.account_ids = settings
-            .github
-            .accounts
-            .iter()
-            .map(|account| account.id.clone())
-            .collect();
+        dialog.account_ids = accounts.iter().map(|(id, _)| id.clone()).collect();
         dialog.selected = initial_account(&dialog.account_ids, failed_accounts);
         dialog.processing = false;
         dialog.open = true;
         drop(dialog);
         if let Some(ui) = self.ui.upgrade() {
-            let logins: Vec<SharedString> = settings
-                .github
-                .accounts
-                .iter()
-                .map(|account| account.login.as_str().into())
-                .collect();
+            let logins: Vec<SharedString> = accounts.into_iter().map(|(_, login)| login).collect();
             ui.global::<PullRequests>()
                 .set_token_accounts(ModelRc::new(VecModel::from(logins)));
         }
     }
 
-    fn submit_token(self: &Rc<Self>, account_index: i32, token: &str) {
+    fn submit_token(self: &Rc<Self>, account_index: i32, input: &str) {
+        let Some(token) = normalize_token(input) else {
+            return;
+        };
         let account_id = {
             let mut dialog = self.dialog.borrow_mut();
             if dialog.processing {
@@ -290,81 +299,48 @@ impl PullRequestsView {
         };
         let Some(client) = self.client.clone() else {
             self.dialog.borrow_mut().processing = false;
-            self.show_github_error(
-                &GitHubError::Other(OtherError::Network {
-                    detail: "the HTTP client is unavailable".to_owned(),
-                }),
-                0,
-            );
+            self.notify(&client_unavailable());
             self.render();
             return;
         };
-        let secret = Secret::new(token);
-        self.background.run(
-            {
-                let secret = secret.clone();
-                async move { verify_token(&client, &secret).await }
-            },
-            move |result| {
-                with_view(|view| view.finish_token(&account_id, &secret, result));
-            },
-        );
+        self.background
+            .run(fetch_account(client, Secret::new(token)), move |result| {
+                with_view(|view| view.finish_token(&account_id, result));
+            });
         self.render();
     }
 
+    /// PAT の持ち主と有効期限が届いた。設定の画面と同じ処理で保存し、成功したら取り直す。
     fn finish_token(
         self: &Rc<Self>,
         account_id: &str,
-        token: &Secret,
-        verified: Result<VerifiedToken, GitHubError>,
+        fetched: Result<FetchedAccount, GitHubError>,
     ) {
         self.dialog.borrow_mut().processing = false;
-        let (_, offset) = clock();
-        let verified = match verified {
-            Ok(verified) => verified,
-            Err(error) => {
-                self.show_github_error(&error, offset);
-                self.render();
-                return;
-            }
-        };
-        match save_token(
-            &self.settings,
-            self.credentials.as_ref(),
-            account_id,
-            token,
-            &verified,
-        ) {
-            Ok(login) => {
-                if let Some(ui) = self.ui.upgrade() {
-                    let text = ui
-                        .global::<PullRequestTexts>()
-                        .invoke_token_updated(login.into());
-                    show_toast(&ui, ToastKind::SuccessMessage, &text);
-                }
+        let result = fetched.map_err(SettingsNotice::from).and_then(|fetched| {
+            settings_actions::update_token(
+                &self.settings,
+                self.credentials.as_ref(),
+                account_id,
+                &fetched.token,
+                &fetched.account.login,
+                fetched.expired_at,
+            )
+        });
+        match result {
+            Ok(notice) => {
+                self.notify(&notice);
                 self.dialog.borrow_mut().open = false;
                 self.fetch(true);
             }
-            Err(error) => {
-                tracing::error!("Failed to update the token of {account_id}: {error}");
-                self.show_error_parts(token_error_parts(&error));
-            }
+            Err(notice) => self.notify(&notice),
         }
         self.render();
     }
 
-    fn show_github_error(&self, error: &GitHubError, utc_offset_seconds: i32) {
-        self.show_error_parts(github_error_parts(error, utc_offset_seconds));
-    }
-
-    fn show_error_parts(&self, (kind, value, expected): ErrorParts) {
+    fn notify(&self, notice: &SettingsNotice) {
         if let Some(ui) = self.ui.upgrade() {
-            let text = ui.global::<PullRequestTexts>().invoke_github_error(
-                kind,
-                value.into(),
-                expected.into(),
-            );
-            show_toast(&ui, ToastKind::ErrorMessage, &text);
+            show_notice(&ui, notice);
         }
     }
 
@@ -450,17 +426,6 @@ pub fn accounts_to_fetch(settings: &Settings) -> Vec<(String, Vec<RepositoryRef>
         .collect()
 }
 
-/// アカウントの PAT を読む。無いとき・読めないときは `None`（認証エラーとして扱う）。
-fn read_token(credentials: &dyn CredentialStore, account_id: &str) -> Option<Secret> {
-    match credentials.get(GITHUB_SERVICE, account_id) {
-        Ok(token) => token.filter(|token| !token.expose().is_empty()),
-        Err(error) => {
-            tracing::error!("Failed to read the token of {account_id}: {error}");
-            None
-        }
-    }
-}
-
 /// ダイアログで最初に選んでおくアカウント（認証エラーになった最初のアカウント。無ければ先頭）。
 fn initial_account(account_ids: &[String], failed_accounts: &[String]) -> usize {
     failed_accounts
@@ -494,66 +459,6 @@ fn sort_order_of(index: i32) -> SortOrder {
         .and_then(|index| SORT_ORDERS.get(index))
         .copied()
         .unwrap_or_default()
-}
-
-/// エラーの文言の種類と値（`PullRequestTexts.github-error` の引数）。
-type ErrorParts = (GitHubErrorKind, String, String);
-
-fn github_error_parts(error: &GitHubError, utc_offset_seconds: i32) -> ErrorParts {
-    let (kind, value) = match error {
-        GitHubError::Unauthorized => (GitHubErrorKind::Unauthorized, String::new()),
-        GitHubError::RateLimited { reset_at } => (
-            GitHubErrorKind::RateLimited,
-            reset_at.map_or_else(String::new, |reset| {
-                format_hour_minute(reset * 1000, utc_offset_seconds)
-            }),
-        ),
-        GitHubError::PermissionDenied { message } => {
-            (GitHubErrorKind::PermissionDenied, message.clone())
-        }
-        GitHubError::NotFound => (GitHubErrorKind::NotFound, String::new()),
-        GitHubError::Server { .. } => (GitHubErrorKind::Server, String::new()),
-        GitHubError::Other(OtherError::Http { status, message }) => (
-            GitHubErrorKind::Http,
-            match message {
-                Some(message) => format!("{status} {message}"),
-                None => status.to_string(),
-            },
-        ),
-        GitHubError::Other(OtherError::GraphQl { errors }) => {
-            (GitHubErrorKind::Graphql, errors.clone())
-        }
-        GitHubError::Other(OtherError::InvalidResponse { detail }) => {
-            (GitHubErrorKind::InvalidResponse, detail.clone())
-        }
-        GitHubError::Other(OtherError::Network { detail }) => {
-            (GitHubErrorKind::Network, detail.clone())
-        }
-    };
-    (kind, value, String::new())
-}
-
-fn token_error_parts(error: &TokenUpdateError) -> ErrorParts {
-    match error {
-        TokenUpdateError::Settings(SettingsError::TokenBelongsToDifferentAccount {
-            expected,
-            actual,
-        }) => (
-            GitHubErrorKind::DifferentAccount,
-            actual.clone(),
-            expected.clone(),
-        ),
-        TokenUpdateError::Settings(_) => (
-            GitHubErrorKind::AccountNotFound,
-            String::new(),
-            String::new(),
-        ),
-        TokenUpdateError::Credential(error) => (
-            GitHubErrorKind::Credential,
-            error.detail.clone(),
-            String::new(),
-        ),
-    }
 }
 
 fn to_ui_content(content: Content) -> ListContent {
@@ -668,7 +573,6 @@ mod tests {
     use tell_core::settings::{NewAccount, OwnerInfo, Repository};
 
     use super::*;
-    use crate::credentials::MemoryStore;
 
     fn add_account(settings: &mut Settings, id: &str, login: &str) {
         settings
@@ -732,20 +636,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_empty_tokens_are_none() {
-        let credentials = MemoryStore::default();
-        credentials
-            .set(GITHUB_SERVICE, "a", &Secret::new("ghp_a"))
-            .unwrap();
-        credentials
-            .set(GITHUB_SERVICE, "empty", &Secret::new(""))
-            .unwrap();
-        assert_eq!(read_token(&credentials, "a"), Some(Secret::new("ghp_a")));
-        assert_eq!(read_token(&credentials, "empty"), None);
-        assert_eq!(read_token(&credentials, "missing"), None);
-    }
-
-    #[test]
     fn dialog_selects_the_first_failed_account() {
         let ids = ["a".to_owned(), "b".to_owned(), "c".to_owned()];
         assert_eq!(initial_account(&ids, &["c".to_owned(), "b".to_owned()]), 2);
@@ -770,105 +660,6 @@ mod tests {
         // 範囲外は既定の値
         assert_eq!(sort_key_of(-1), SortKey::UpdatedAt);
         assert_eq!(sort_order_of(5), SortOrder::Desc);
-    }
-
-    #[test]
-    fn rate_limit_error_has_the_local_reset_time() {
-        // 2026-01-01T00:05:00Z
-        let reset = 1_767_225_900;
-        assert_eq!(
-            github_error_parts(
-                &GitHubError::RateLimited {
-                    reset_at: Some(reset)
-                },
-                9 * 3600
-            ),
-            (GitHubErrorKind::RateLimited, "09:05".into(), String::new())
-        );
-        assert_eq!(
-            github_error_parts(&GitHubError::RateLimited { reset_at: None }, 0).1,
-            ""
-        );
-    }
-
-    #[test]
-    fn error_parts_keep_the_details() {
-        let parts = |error: GitHubError| github_error_parts(&error, 0);
-        assert_eq!(
-            parts(GitHubError::Unauthorized).0,
-            GitHubErrorKind::Unauthorized
-        );
-        assert_eq!(
-            parts(GitHubError::PermissionDenied {
-                message: "denied".into()
-            }),
-            (
-                GitHubErrorKind::PermissionDenied,
-                "denied".into(),
-                String::new()
-            )
-        );
-        assert_eq!(parts(GitHubError::NotFound).0, GitHubErrorKind::NotFound);
-        assert_eq!(
-            parts(GitHubError::Server { status: 502 }).0,
-            GitHubErrorKind::Server
-        );
-        assert_eq!(
-            parts(GitHubError::Other(OtherError::Http {
-                status: 422,
-                message: Some("Validation Failed".into())
-            }))
-            .1,
-            "422 Validation Failed"
-        );
-        assert_eq!(
-            parts(GitHubError::Other(OtherError::Http {
-                status: 418,
-                message: None
-            }))
-            .1,
-            "418"
-        );
-        assert_eq!(
-            parts(GitHubError::Other(OtherError::GraphQl {
-                errors: "[]".into()
-            })),
-            (GitHubErrorKind::Graphql, "[]".into(), String::new())
-        );
-        assert_eq!(
-            parts(GitHubError::Other(OtherError::Network {
-                detail: "offline".into()
-            })),
-            (GitHubErrorKind::Network, "offline".into(), String::new())
-        );
-        assert_eq!(
-            parts(GitHubError::Other(OtherError::InvalidResponse {
-                detail: "x".into()
-            }))
-            .0,
-            GitHubErrorKind::InvalidResponse
-        );
-    }
-
-    #[test]
-    fn token_errors_name_both_accounts() {
-        let error = TokenUpdateError::Settings(SettingsError::TokenBelongsToDifferentAccount {
-            expected: "alice".into(),
-            actual: "bob".into(),
-        });
-        assert_eq!(
-            token_error_parts(&error),
-            (
-                GitHubErrorKind::DifferentAccount,
-                "bob".into(),
-                "alice".into()
-            )
-        );
-        let missing = TokenUpdateError::Settings(SettingsError::AccountNotFound { id: "x".into() });
-        assert_eq!(
-            token_error_parts(&missing).0,
-            GitHubErrorKind::AccountNotFound
-        );
     }
 
     #[test]

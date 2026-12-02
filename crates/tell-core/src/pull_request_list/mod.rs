@@ -22,8 +22,8 @@ pub use list::{
 };
 pub use screen::{AutoReload, Content, FetchNotice, FetchTicket, PullRequestScreen};
 pub use time::{
-    RelativeTime, RelativeTimeKind, Timestamp, UpdateTimeColor, format_date_time,
-    format_hour_minute, parse_timestamp, relative_time, update_time_color,
+    RelativeTime, RelativeTimeKind, Timestamp, UpdateTimeColor, format_date_time, parse_timestamp,
+    relative_time, update_time_color,
 };
 pub use tree::{PullRequestTreeNode, build_pull_request_tree};
 

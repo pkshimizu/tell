@@ -1,0 +1,102 @@
+// 設定の画面と Rust（crates/tell-app の settings_screen.rs）をつなぐ global。
+//
+// Rust は値と「種類」を入れ、画面からの操作はコールバックで Rust に渡す。文言は画面の側で @tr() にする。
+
+// 登録したリポジトリ（アカウントの下に並べる）。
+export struct RegisteredRepositoryItem {
+    owner-login: string,
+    name: string,
+    html-url: string,
+}
+
+// アカウントの一覧の 1 行。
+export struct AccountItem {
+    id: string,
+    login: string,
+    // 無ければ空
+    name: string,
+    html-url: string,
+    // 無ければ空
+    avatar-url: string,
+    // PAT の有効期限（YYYY/MM/DD HH:mm:ss）。期限が無ければ空
+    expires: string,
+    repositories: [RegisteredRepositoryItem],
+}
+
+// リポジトリの選択ダイアログの 1 行。
+export struct RepositoryChoice {
+    name: string,
+    html-url: string,
+    // 登録済みか（ボタンを Remove にする）
+    registered: bool,
+}
+
+// 開いているダイアログ。
+export enum SettingsDialog { none, update-token, delete-account, repositories }
+
+// リポジトリの選択ダイアログの一覧の部分。tell-core の settings_screen::PickerStatus と同じ並び。
+export enum RepositoryListStatus { select-owner, loading, empty, list }
+
+// アプリ内アップデートの状態。tell-core の update::UpdateStatus（対象外は理由ごと）に当たる。
+export enum UpdatePhase {
+    unsupported-development,
+    unsupported-mas,
+    unsupported-not-installed,
+    idle,
+    checking,
+    up-to-date,
+    downloading,
+    ready,
+    error,
+}
+
+export global SettingsState {
+    // 自動の更新の間隔の選択肢の位置（1 / 3 / 5 / 10 / 15 分）
+    in property <int> reload-interval-index: 2;
+    in property <[AccountItem]> accounts;
+
+    // アカウントの登録
+    in property <bool> registering;
+    // PAT が空のまま登録しようとした。入力し直したら画面が消す
+    in-out property <bool> register-token-missing;
+    // 登録できたら増える（画面は入力欄を空にする）
+    in property <int> register-serial;
+
+    // ダイアログ（Update Token / Delete / Repositories）
+    in property <SettingsDialog> dialog;
+    in property <string> dialog-login;
+    in property <bool> dialog-processing;
+    in-out property <bool> dialog-token-missing;
+
+    // リポジトリの選択ダイアログ
+    in property <[string]> owners;
+    in property <RepositoryListStatus> repository-status;
+    in property <[RepositoryChoice]> repositories;
+
+    // アップデートのカード（更新の処理は #219 でつなぐ）
+    in property <UpdatePhase> update-phase: UpdatePhase.idle;
+    // ダウンロード中・準備できた版
+    in property <string> update-version;
+    // ダウンロードの進み具合（0〜100）
+    in property <float> update-percent;
+    in property <string> update-error;
+    in property <bool> can-check-update;
+    in property <bool> checking-update;
+    // Release notes のリンクで開く版
+    in property <string> release-notes-version;
+
+    callback select-reload-interval(index: int);
+    callback register-account(token: string);
+    callback open-update-token(account-id: string);
+    callback open-delete-account(account-id: string);
+    callback open-repositories(account-id: string);
+    callback close-dialog();
+    callback update-token(token: string);
+    callback delete-account();
+    callback remove-repository(account-id: string, owner-login: string, name: string);
+    callback select-owner(index: int);
+    callback filter-repositories(keyword: string);
+    callback toggle-repository(name: string);
+    callback check-update();
+    callback install-update();
+}

@@ -22,6 +22,8 @@ export enum IconKind {
     comment,
     sync,
     arrow-forward,
+    // 設定の画面（#220）
+    delete,
 }
 
 export component TIcon {
@@ -57,6 +59,7 @@ export component TIcon {
             : root.kind == IconKind.comment ? @image-url("../icons/comment.svg")
             : root.kind == IconKind.sync ? @image-url("../icons/sync.svg")
             : root.kind == IconKind.arrow-forward ? @image-url("../icons/arrow-forward.svg")
+            : root.kind == IconKind.delete ? @image-url("../icons/delete.svg")
             : @image-url("../icons/person.svg");
     }
 }
