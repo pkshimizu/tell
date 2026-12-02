@@ -79,8 +79,6 @@ impl<T: Clone> UrlCache<T> {
     }
 
     /// 失敗した URL を忘れ、次に引いたときに取り直す（一覧を更新したときなどに呼ぶ）。
-    // PR の一覧の更新（#218）から呼ぶ
-    #[allow(dead_code)]
     pub fn forget_failures(&mut self) {
         self.entries
             .retain(|_, entry| !matches!(entry, Entry::Failed));
@@ -146,6 +144,11 @@ fn append_limited(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(),
 thread_local! {
     // 画面のスレッドだけで使う
     static CACHE: RefCell<UrlCache<Image>> = RefCell::new(UrlCache::default());
+}
+
+/// 取得に失敗したアバターを忘れ、次に出すときに取り直す（PR の一覧を手動で更新したときに呼ぶ）。
+pub fn forget_failures() {
+    CACHE.with(|cache| cache.borrow_mut().forget_failures());
 }
 
 /// `AvatarImages.image` を Rust につなぐ。

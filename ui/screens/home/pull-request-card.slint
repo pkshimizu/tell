@@ -1,0 +1,242 @@
+// PR のカード（Electron 版の pull-request-view.tsx）と、一覧の 1 行。
+// 3 列: `#番号 タイトル`・ブランチ・チェック・時刻 / 作成者・assignees / レビュアー。
+import { TBox } from "../../components/surface.slint";
+import { TText, TextVariant, TextTone } from "../../components/text.slint";
+import { TLink } from "../../components/link.slint";
+import { TIcon, IconKind } from "../../components/icon.slint";
+import { TIconButton } from "../../components/button.slint";
+import { TAvatar } from "../../components/avatar.slint";
+import { TBranchArrow } from "../../components/branch-arrow.slint";
+import { TWrapRow, TTreeRow } from "../../components/layout.slint";
+import { Actions } from "../../components/actions.slint";
+import { Theme } from "../../theme.slint";
+import {
+    ListRowData,
+    UserData,
+    CheckIconKind,
+    ReviewStatusKind,
+    UpdateColor,
+    PullRequestTexts,
+} from "pull-requests-state.slint";
+
+// アバターと名前（名前はリンク）。
+component UserLink {
+    in property <UserData> user;
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        TAvatar {
+            url: root.user.avatar-url;
+            size: 24px;
+        }
+
+        TLink {
+            text: root.user.name;
+            url: root.user.url;
+        }
+    }
+}
+
+component CheckStatusIcon {
+    in property <CheckIconKind> kind;
+
+    TIcon {
+        size: 14px;
+        kind: root.kind == CheckIconKind.running ? IconKind.sync
+            : root.kind == CheckIconKind.success ? IconKind.check-circle
+            : root.kind == CheckIconKind.pending ? IconKind.pending
+            : IconKind.close-circle;
+        color: root.kind == CheckIconKind.running ? Theme.info
+            : root.kind == CheckIconKind.success ? Theme.success
+            : root.kind == CheckIconKind.failure ? Theme.error
+            : root.kind == CheckIconKind.pending ? Theme.warning
+            : Theme.text;
+        spinning: root.kind == CheckIconKind.running;
+    }
+}
+
+component ReviewStatusIcon {
+    in property <ReviewStatusKind> status;
+
+    TIcon {
+        size: 20px;
+        kind: root.status == ReviewStatusKind.approved ? IconKind.check-circle
+            : root.status == ReviewStatusKind.commented ? IconKind.comment
+            : root.status == ReviewStatusKind.changes-requested ? IconKind.alert-circle
+            : root.status == ReviewStatusKind.pending ? IconKind.pending
+            : IconKind.close-circle;
+        color: root.status == ReviewStatusKind.approved ? Theme.success
+            : root.status == ReviewStatusKind.changes-requested ? Theme.warning
+            : Theme.text;
+    }
+}
+
+export component PullRequestCard inherits TBox {
+    in property <ListRowData> item;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 4px;
+
+            HorizontalLayout {
+                spacing: 4px;
+                alignment: start;
+                TLink {
+                    min-width: 0px;
+                    text: "#\{root.item.number} \{root.item.title}";
+                    url: root.item.url;
+                }
+
+                TIconButton {
+                    icon: IconKind.copy;
+                    size: 16px;
+                    tooltip: @tr("Copy the URL");
+                    clicked => {
+                        Actions.copy-text(root.item.url);
+                    }
+                }
+            }
+
+            TBranchArrow {
+                source-branch: root.item.source-branch;
+                target-branch: root.item.target-branch;
+            }
+
+            if root.item.checks.length > 0: TWrapRow {
+                for check in root.item.checks: HorizontalLayout {
+                    spacing: 4px;
+                    CheckStatusIcon {
+                        kind: check.icon;
+                    }
+
+                    TText {
+                        text: check.name;
+                        variant: TextVariant.caption;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TText {
+                    text: @tr("{} created", PullRequestTexts.relative(root.item.created));
+                    variant: TextVariant.caption;
+                }
+
+                TText {
+                    text: "/";
+                    variant: TextVariant.caption;
+                }
+
+                TText {
+                    text: @tr("{} updated", PullRequestTexts.relative(root.item.updated));
+                    variant: TextVariant.caption;
+                    tone: root.item.update-color == UpdateColor.success ? TextTone.success
+                        : root.item.update-color == UpdateColor.warning ? TextTone.warning
+                        : root.item.update-color == UpdateColor.error ? TextTone.error
+                        : TextTone.critical;
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 160px;
+            spacing: 8px;
+            alignment: start;
+            TText {
+                text: @tr("Created by");
+                variant: TextVariant.caption;
+            }
+
+            UserLink {
+                user: root.item.author;
+            }
+
+            if root.item.assignees.length > 0: VerticalLayout {
+                spacing: 8px;
+                TText {
+                    text: @tr("Assignees");
+                    variant: TextVariant.caption;
+                }
+
+                for assignee in root.item.assignees: UserLink {
+                    user: assignee;
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 240px;
+            spacing: 8px;
+            alignment: start;
+            TText {
+                text: @tr("Reviewers");
+                variant: TextVariant.caption;
+            }
+
+            for reviewer in root.item.reviewers: HorizontalLayout {
+                UserLink {
+                    horizontal-stretch: 1;
+                    user: reviewer.user;
+                }
+
+                HorizontalLayout {
+                    width: 64px;
+                    spacing: 8px;
+                    alignment: start;
+                    ReviewStatusIcon {
+                        status: reviewer.status;
+                    }
+
+                    TText {
+                        text: reviewer.comments;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 一覧の 1 行: オーナー / リポジトリの見出しか、ツリーの中の PR のカード。
+export component PullRequestListRow {
+    in property <ListRowData> item;
+
+    VerticalLayout {
+        if root.item.is-heading: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            TAvatar {
+                url: root.item.owner-avatar-url;
+                size: 24px;
+            }
+
+            TText {
+                text: root.item.owner-login;
+            }
+
+            TText {
+                text: "/";
+            }
+
+            TText {
+                text: root.item.repository-name;
+            }
+        }
+
+        if !root.item.is-heading: TTreeRow {
+            indent: root.item.indent;
+            connected-levels: root.item.connected-levels;
+            PullRequestCard {
+                horizontal-stretch: 1;
+                item: root.item;
+            }
+        }
+    }
+}

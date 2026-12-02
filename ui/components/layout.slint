@@ -1,0 +1,42 @@
+// 並べ方の部品。
+import { Theme } from "../theme.slint";
+
+// 横に並べ、入りきらなければ次の行に折り返す（CSS の flex-wrap: wrap）。
+export component TWrapRow {
+    in property <length> row-spacing: 4px;
+    in property <length> column-spacing: 8px;
+
+    FlexboxLayout {
+        flex-direction: row;
+        spacing-horizontal: root.column-spacing;
+        spacing-vertical: root.row-spacing;
+        cross-axis-alignment: center;
+        @children
+    }
+}
+
+// ツリーの 1 行。indent 段だけ右にずらし、段ごとに左に縦の線を引く（Electron 版の
+// pull-request-tree-view.tsx の、子の並びの margin-left 16px・border-left・padding-left 16px）。
+//
+// 行は縦に gap の間隔で並べる前提で、connected-levels 段までの線は上の行との間（gap）までのばす。
+// それより深い段の線は、この行の上端から引く（その段の最初の子）。
+export component TTreeRow {
+    in property <int> indent;
+    in property <int> connected-levels;
+    in property <length> gap: 8px;
+    // 1 段の幅（margin 16px + 線 1px + padding 16px）
+    in property <length> step: 33px;
+
+    for level in root.indent: Rectangle {
+        x: level * root.step + 16px;
+        y: level < root.connected-levels ? -root.gap : 0px;
+        width: 1px;
+        height: level < root.connected-levels ? root.height + root.gap : root.height;
+        background: Theme.divider;
+    }
+
+    HorizontalLayout {
+        padding-left: root.indent * root.step;
+        @children
+    }
+}

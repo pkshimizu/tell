@@ -1,0 +1,49 @@
+// source → target のブランチ（Electron 版の TBranchArrow）。長い名前は切り詰め、ツールチップで全体を出す。
+import { Theme } from "../theme.slint";
+import { TIcon, IconKind } from "icon.slint";
+import { TooltipBubble } from "tooltip.slint";
+
+component BranchName {
+    in property <string> name;
+
+    min-width: 0px;
+    horizontal-stretch: 1;
+    HorizontalLayout {
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: Theme.caption-size;
+            font-weight: 700;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    Tooltip {
+        TooltipBubble {
+            text: root.name;
+        }
+    }
+}
+
+export component TBranchArrow {
+    in property <string> source-branch;
+    in property <string> target-branch;
+
+    HorizontalLayout {
+        spacing: 8px;
+        BranchName {
+            name: root.source-branch;
+        }
+
+        TIcon {
+            kind: IconKind.arrow-forward;
+            size: 16px;
+            color: Theme.text;
+        }
+
+        BranchName {
+            name: root.target-branch;
+        }
+    }
+}

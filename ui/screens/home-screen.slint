@@ -1,20 +1,263 @@
-// ホーム（PR の一覧）の画面。今は見出しだけ（#218 で中身を作る）。
+// ホーム（PR の一覧）の画面。Electron 版の pull-requests-panel.tsx と token-expired-dialog.tsx。
 // 画面は components/ の部品と theme.slint だけを使う（CLAUDE.md の「Rust + Slint 版」）。
+// 値と操作は global の PullRequests（home/pull-requests-state.slint）で Rust とやりとりする。
 import { Surface, TScrollView } from "../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../components/text.slint";
+import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
+import { TIcon, IconKind } from "../components/icon.slint";
+import { TCheckBox, TSelect, TTextField } from "../components/form.slint";
+import { TAlert, TDialog, TLinearProgress, TSpinner, ToastSeverity } from "../components/feedback.slint";
+import { PullRequests, PullRequestTexts, ListContent } from "home/pull-requests-state.slint";
+import { PullRequestListRow } from "home/pull-request-card.slint";
+
+export { PullRequests, PullRequestTexts }
 
 export component HomeScreen inherits Surface {
+    // ダイアログで覆う範囲（ウィンドウの大きさ）
+    in property <length> window-width;
+    in property <length> window-height;
+    // 「Go to GitHub Settings」
+    callback open-github-settings();
+
+    // トークンの更新のダイアログの入力
+    property <string> token-text;
+    property <int> token-account-index;
+    property <string> token-error;
+    property <bool> dialog-open: PullRequests.token-dialog-open;
+
+    changed dialog-open => {
+        if self.dialog-open {
+            root.token-text = "";
+            root.token-error = "";
+            root.token-account-index = PullRequests.token-account-index;
+            token-dialog.show();
+        } else {
+            token-dialog.close();
+        }
+    }
+
+    function submit-token() {
+        if PullRequests.token-processing {
+            return;
+        }
+        if root.token-text == "" {
+            root.token-error = @tr("GitHub Personal Access Token is a required field");
+            return;
+        }
+        root.token-error = "";
+        PullRequests.submit-token(root.token-account-index, root.token-text);
+    }
+
     TScrollView {
         width: root.width;
         height: root.height;
-        TText {
-            text: @tr("Pull Requests");
-            variant: TextVariant.title;
+        content-spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                horizontal-stretch: 1;
+                TIcon {
+                    kind: IconKind.github;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                TText {
+                    text: @tr("Open Pull Requests");
+                }
+
+                if PullRequests.content != ListContent.no-repositories && PullRequests.last-fetched.known: TText {
+                    text: @tr("(Last updated: {})", PullRequestTexts.relative(PullRequests.last-fetched));
+                    variant: TextVariant.caption;
+                }
+            }
+
+            if PullRequests.content != ListContent.no-repositories: HorizontalLayout {
+                horizontal-stretch: 0;
+                spacing: 16px;
+                TCheckBox {
+                    text: @tr("Only my PRs");
+                    checked: PullRequests.only-mine;
+                    toggled(checked) => {
+                        PullRequests.set-only-mine(checked);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    TSelect {
+                        horizontal-stretch: 0;
+                        model: [@tr("Created"), @tr("Updated"), @tr("Author")];
+                        current-index: PullRequests.sort-key-index;
+                        selected(index) => {
+                            PullRequests.select-sort(index, PullRequests.sort-order-index);
+                        }
+                    }
+
+                    TSelect {
+                        horizontal-stretch: 0;
+                        model: [@tr("Desc"), @tr("Asc")];
+                        current-index: PullRequests.sort-order-index;
+                        selected(index) => {
+                            PullRequests.select-sort(PullRequests.sort-key-index, index);
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    if !PullRequests.fetching: TIconButton {
+                        icon: IconKind.refresh;
+                        size: 24px;
+                        tooltip: @tr("Refresh");
+                        clicked => {
+                            PullRequests.refresh();
+                        }
+                    }
+                    if PullRequests.fetching: HorizontalLayout {
+                        padding: 8px;
+                        TSpinner {
+                            size: 24px;
+                        }
+                    }
+                    TLinearProgress {
+                        width: 40px;
+                        height: 3px;
+                        progress: PullRequests.remaining;
+                    }
+                }
+            }
         }
 
+        if PullRequests.content == ListContent.no-repositories: TAlert {
+            severity: ToastSeverity.info;
+            title: @tr("No repositories registered");
+            VerticalLayout {
+                spacing: 16px;
+                TText {
+                    text: @tr("To view pull requests, you need to register GitHub repositories first.");
+                    wrap: word-wrap;
+                }
+
+                VerticalLayout {
+                    spacing: 8px;
+                    TText {
+                        text: @tr("How to register repositories:");
+                        variant: TextVariant.subtitle;
+                    }
+
+                    TText {
+                        text: @tr("1. Go to Settings > GitHub");
+                    }
+
+                    TText {
+                        text: @tr("2. Add your GitHub account with a Personal Access Token");
+                        wrap: word-wrap;
+                    }
+
+                    TText {
+                        text: @tr("3. Click \"Repositories\" button and select repositories to monitor");
+                        wrap: word-wrap;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: start;
+                    TButton {
+                        text: @tr("Go to GitHub Settings");
+                        variant: ButtonVariant.primary;
+                        clicked => {
+                            root.open-github-settings();
+                        }
+                    }
+                }
+            }
+        }
+
+        if PullRequests.content == ListContent.loading: VerticalLayout {
+            spacing: 8px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: center;
+                TSpinner {
+                    size: 40px;
+                }
+            }
+
+            TText {
+                text: @tr("Loading pull requests...");
+                horizontal-alignment: center;
+            }
+        }
+
+        if PullRequests.content == ListContent.empty: TAlert {
+            severity: ToastSeverity.info;
+            TText {
+                text: @tr("No pull requests");
+            }
+        }
+
+        if PullRequests.content == ListContent.list: VerticalLayout {
+            spacing: 8px;
+            for row in PullRequests.rows: PullRequestListRow {
+                item: row;
+            }
+        }
+    }
+
+    token-dialog := TDialog {
+        title: @tr("Token Update Required");
+        dialog-width: 600px;
+        overlay-width: root.window-width;
+        overlay-height: root.window-height;
+
         TText {
-            text: @tr("The pull request list will appear here.");
-            tone: TextTone.secondary;
+            text: @tr("Your GitHub token has expired or is invalid. Please update your token to continue.");
+            wrap: word-wrap;
+        }
+
+        if PullRequests.token-accounts.length > 1: TSelect {
+            label: @tr("Account");
+            model: PullRequests.token-accounts;
+            enabled: !PullRequests.token-processing;
+            current-index <=> root.token-account-index;
+        }
+
+        TTextField {
+            label: @tr("New Personal Access Token");
+            password: true;
+            placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+            enabled: !PullRequests.token-processing;
+            error: root.token-error != "";
+            helper-text: root.token-error;
+            text <=> root.token-text;
+            accepted => {
+                root.submit-token();
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TButton {
+                text: @tr("Cancel");
+                enabled: !PullRequests.token-processing;
+                clicked => {
+                    PullRequests.cancel-token();
+                }
+            }
+
+            TButton {
+                text: @tr("Update Token");
+                variant: ButtonVariant.primary;
+                enabled: !PullRequests.token-processing;
+                clicked => {
+                    root.submit-token();
+                }
+            }
         }
     }
 }

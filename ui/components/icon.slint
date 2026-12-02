@@ -1,12 +1,35 @@
 // SVG のアイコン（ui/icons/）。色はテーマの値で付ける。
 import { Theme } from "../theme.slint";
 
-export enum IconKind { home, settings, bug, close, check, copy, refresh, open-in-new, person }
+export enum IconKind {
+    home,
+    settings,
+    bug,
+    close,
+    check,
+    copy,
+    refresh,
+    open-in-new,
+    person,
+    // PR の一覧（#218）
+    github,
+    info,
+    check-circle,
+    close-circle,
+    alert-circle,
+    help-circle,
+    pending,
+    comment,
+    sync,
+    arrow-forward,
+}
 
 export component TIcon {
     in property <IconKind> kind;
     in property <color> color: Theme.text;
     in property <length> size: 24px;
+    // 回し続ける（読み込み中・実行中）
+    in property <bool> spinning: false;
 
     width: root.size;
     height: root.size;
@@ -15,6 +38,7 @@ export component TIcon {
         width: root.size;
         height: root.size;
         colorize: root.color;
+        transform-rotation: root.spinning ? Math.mod(animation-tick() / 1ms, 1000) * 0.36deg : 0deg;
         source: root.kind == IconKind.home ? @image-url("../icons/home.svg")
             : root.kind == IconKind.settings ? @image-url("../icons/settings.svg")
             : root.kind == IconKind.bug ? @image-url("../icons/bug.svg")
@@ -23,6 +47,16 @@ export component TIcon {
             : root.kind == IconKind.copy ? @image-url("../icons/copy.svg")
             : root.kind == IconKind.refresh ? @image-url("../icons/refresh.svg")
             : root.kind == IconKind.open-in-new ? @image-url("../icons/open-in-new.svg")
+            : root.kind == IconKind.github ? @image-url("../icons/github.svg")
+            : root.kind == IconKind.info ? @image-url("../icons/info.svg")
+            : root.kind == IconKind.check-circle ? @image-url("../icons/check-circle.svg")
+            : root.kind == IconKind.close-circle ? @image-url("../icons/close-circle.svg")
+            : root.kind == IconKind.alert-circle ? @image-url("../icons/alert-circle.svg")
+            : root.kind == IconKind.help-circle ? @image-url("../icons/help-circle.svg")
+            : root.kind == IconKind.pending ? @image-url("../icons/pending.svg")
+            : root.kind == IconKind.comment ? @image-url("../icons/comment.svg")
+            : root.kind == IconKind.sync ? @image-url("../icons/sync.svg")
+            : root.kind == IconKind.arrow-forward ? @image-url("../icons/arrow-forward.svg")
             : @image-url("../icons/person.svg");
     }
 }

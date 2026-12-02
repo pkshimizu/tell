@@ -24,7 +24,8 @@ export global AppState {
 }
 
 // トーストの種類。Rust はこれと値（URL など）を渡す。
-export enum ToastKind { copied, copy-failed, open-url-failed }
+// error-message / success-message は、画面の global（PullRequestTexts など）で作った文言を値にそのまま出す。
+export enum ToastKind { copied, copy-failed, open-url-failed, error-message, success-message }
 
 export global ToastState {
     out property <ToastKind> kind;
@@ -54,11 +55,14 @@ export global Messages {
         if kind == ToastKind.copy-failed {
             return @tr("Failed to copy to clipboard: {}", value);
         }
+        if kind == ToastKind.error-message || kind == ToastKind.success-message {
+            return value;
+        }
         return @tr("Failed to open the link: {}", value);
     }
 
     public pure function toast-severity(kind: ToastKind) -> ToastSeverity {
-        if kind == ToastKind.copied {
+        if kind == ToastKind.copied || kind == ToastKind.success-message {
             return ToastSeverity.success;
         }
         return ToastSeverity.error;

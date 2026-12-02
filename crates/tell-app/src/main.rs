@@ -1,12 +1,14 @@
 //! tell の Rust + Slint 版の実行ファイル。
 //!
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
-//! 別スレッドの処理と画面のつなぎ込み。PR の一覧（#218）や設定（#220）の中身は、この上に足す。
+//! 別スレッドの処理と画面のつなぎ込み。PR の一覧（#218）は pull_requests.rs、設定（#220）の中身は、
+//! この上に足す。
 
 // リリースのビルドでは、Windows でコンソールのウィンドウを出さない
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app_dirs;
+mod app_settings;
 mod avatar;
 mod background;
 // 通信・保存・ログ（#216）。画面とのつなぎ込み（#218・#220）までは、使っていない関数がある
@@ -17,6 +19,7 @@ mod github_client;
 mod logging;
 #[allow(dead_code)]
 mod migration;
+mod pull_requests;
 #[allow(dead_code)]
 mod settings_store;
 mod store;
@@ -26,6 +29,7 @@ mod test_logs;
 #[cfg(test)]
 mod test_server;
 mod theme;
+mod token_update;
 #[cfg(test)]
 mod ui_rules;
 mod window_state;
@@ -35,10 +39,11 @@ use std::sync::Arc;
 
 use slint::ComponentHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
-use tell_core::settings::ThemeMode as CoreThemeMode;
+use tell_core::settings::{Settings, ThemeMode as CoreThemeMode};
 use tell_core::update::{UnsupportedReason, UpdateStatus};
 use tell_core::view_state::ViewState;
 
+use crate::app_settings::AppSettings;
 use crate::background::{BackgroundRuntime, SlintDispatcher};
 use crate::store::Store;
 use crate::window_state::{WindowStateFile, WindowTracker};
@@ -61,8 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .inspect_err(|error| eprintln!("ログを始められません: {error}"))
             .ok()
     });
-    // 取り込んだ設定を画面に渡すのは #218・#220 で行う
-    let _startup = match (&dirs, app_dirs::electron_dir()) {
+    let startup = match (&dirs, app_dirs::electron_dir()) {
         (Some(dirs), Some(electron_dir)) => {
             tracing::info!("設定フォルダ: {}", dirs.config.display());
             tracing::info!("ログフォルダ: {}", dirs.logs.display());
@@ -76,6 +80,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("ホームフォルダが分からないため、設定フォルダを決められません");
             None
         }
+    };
+
+    // 設定はアプリで 1 か所（AppSettings）で持ち、画面はここを通して読み書きする
+    let settings = match startup {
+        Some(startup) => AppSettings::new(startup.settings, Some(startup.store)),
+        None => AppSettings::new(Settings::default(), None),
     };
 
     let ui = AppWindow::new()?;
@@ -103,6 +113,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = BackgroundRuntime::new(Arc::new(SlintDispatcher))?;
     avatar::install(&ui, runtime.handle());
     system::install(&ui);
+    pull_requests::install(
+        &ui,
+        Rc::clone(&settings),
+        Arc::new(credentials::KeyringStore),
+        runtime.handle(),
+    );
 
     // ウィンドウの位置とサイズ
     let window_file = dirs.as_ref().map(|dirs| WindowStateFile::new(&dirs.config));

@@ -166,3 +166,53 @@ export component TSpinner {
         indeterminate: true;
     }
 }
+
+// 知らせの枠（MUI の Alert の standard）。severity の色を薄く敷き、左にアイコンを出す。
+// title があれば太字で出し、中身は @children で渡す（縦に並べる）。
+export component TAlert inherits Rectangle {
+    in property <ToastSeverity> severity: ToastSeverity.info;
+    in property <string> title;
+
+    property <color> tint: root.severity == ToastSeverity.success ? Theme.success
+        : root.severity == ToastSeverity.warning ? Theme.warning
+        : root.severity == ToastSeverity.error ? Theme.error
+        : Theme.info;
+
+    background: root.tint.transparentize(0.88);
+    border-radius: Theme.radius;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+
+        VerticalLayout {
+            padding-top: 6px;
+            alignment: start;
+            TIcon {
+                kind: root.severity == ToastSeverity.success ? IconKind.check-circle
+                    : root.severity == ToastSeverity.info ? IconKind.info
+                    : IconKind.alert-circle;
+                size: 22px;
+                color: root.tint;
+            }
+        }
+
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 4px;
+            horizontal-stretch: 1;
+            if root.title != "": Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: Theme.font-size;
+                font-weight: 600;
+            }
+
+            @children
+        }
+    }
+}
