@@ -1,0 +1,58 @@
+// Rust 側のストアと画面をつなぐ global。
+import { PullRequestRow, DisplayRow } from "types.slint";
+import { ThemeMode } from "theme.slint";
+
+export global PullRequestsState {
+    in property <[PullRequestRow]> rows;
+    in-out property <bool> only-mine: true;
+    // 0: Created, 1: Updated, 2: Author
+    in-out property <int> sort-key: 1;
+    in-out property <bool> descending: true;
+    in property <bool> reloading;
+    // 次の自動更新までの進み具合（0〜1）
+    in property <float> next-reload-progress;
+    in property <string> last-updated-text;
+    in property <int> avatar-total;
+    in property <int> avatar-loaded;
+    in property <int> avatar-failed;
+    callback options-changed();
+    callback reload();
+}
+
+export global WindowInfo {
+    in property <string> position;
+    in property <string> size;
+    in property <string> scale;
+    in property <bool> maximized;
+    in property <bool> fullscreen;
+    in property <string> state-file;
+    in property <string> restore-message;
+    in property <[DisplayRow]> displays;
+    in property <string> displays-message;
+    callback move-to(x: int, y: int);
+    callback resize-to(width: int, height: int);
+    callback set-maximized(value: bool);
+    callback set-fullscreen(value: bool);
+    callback save-now();
+}
+
+export global ThemeBridge {
+    // テーマを変えたとき（タイトルバーの外観を合わせ、System ならシステムの外観を読み直す）
+    callback mode-changed(mode: ThemeMode);
+}
+
+export enum EditAction { undo, redo, cut, copy, paste, select-all }
+
+// Edit メニューの操作を、最後にフォーカスした入力欄へ送る。
+// 入力欄は自分の名前が target のときだけ、serial の変化を見て操作を行う。
+// （PopupWindow の中の要素へは外から関数を呼べないため、global を通して送る）
+export global EditCommand {
+    in-out property <string> target;
+    out property <EditAction> action;
+    out property <int> serial;
+
+    public function send(new-action: EditAction) {
+        action = new-action;
+        serial += 1;
+    }
+}

@@ -1,0 +1,87 @@
+// PR 一覧（ホーム）。ツールバーと、ツリーにした PR カードの一覧。
+import { Theme } from "../theme.slint";
+import { PullRequestsState } from "../app-state.slint";
+import { PullRequestTreeRow } from "../components/pull-request-card.slint";
+import { IconKind } from "../components/icon.slint";
+import { TCheckBox, TSelect, TIconButton, TSpinner, TProgress, TCaption, TText, TListView } from "../components/controls.slint";
+
+export component PullRequestsScreen {
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+
+        // ツールバー
+        HorizontalLayout {
+            spacing: 12px;
+            alignment: start;
+            TCheckBox {
+                text: "Only my PRs";
+                checked <=> PullRequestsState.only-mine;
+                toggled => {
+                    PullRequestsState.options-changed();
+                }
+            }
+
+            TSelect {
+                model: ["Created", "Updated", "Author"];
+                current-index <=> PullRequestsState.sort-key;
+                selected => {
+                    PullRequestsState.options-changed();
+                }
+            }
+
+            TSelect {
+                model: ["Descending", "Ascending"];
+                current-index: PullRequestsState.descending ? 0 : 1;
+                selected(index) => {
+                    PullRequestsState.descending = index == 0;
+                    PullRequestsState.options-changed();
+                }
+            }
+
+            if !PullRequestsState.reloading: TIconButton {
+                icon: IconKind.refresh;
+                size: 20px;
+                tooltip: "Reload";
+                clicked => {
+                    PullRequestsState.reload();
+                }
+            }
+            if PullRequestsState.reloading: TSpinner {
+                size: 28px;
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                width: 160px;
+                TProgress {
+                    progress: PullRequestsState.next-reload-progress;
+                }
+
+                TCaption {
+                    text: "Updated \{PullRequestsState.last-updated-text}";
+                }
+            }
+
+            TCaption {
+                text: "Avatars: \{PullRequestsState.avatar-loaded} / \{PullRequestsState.avatar-total}" + (PullRequestsState.avatar-failed > 0 ? " (failed \{PullRequestsState.avatar-failed})" : "") + " · Rows: \{PullRequestsState.rows.length}";
+            }
+        }
+
+        if PullRequestsState.rows.length == 0: VerticalLayout {
+            alignment: center;
+            TText {
+                text: "No pull requests";
+                horizontal-alignment: center;
+            }
+        }
+
+        if PullRequestsState.rows.length > 0: TListView {
+            vertical-stretch: 1;
+            for row in PullRequestsState.rows: PullRequestTreeRow {
+                pr: row;
+            }
+        }
+    }
+}

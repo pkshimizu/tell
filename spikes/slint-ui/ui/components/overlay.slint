@@ -1,0 +1,102 @@
+// モーダルのダイアログとトースト。
+import { Theme } from "../theme.slint";
+import { ToastState } from "actions.slint";
+
+// モーダルのダイアログ。ウィンドウ全体を覆う PopupWindow の上に置き、外側のクリックでは閉じない。
+// 中身は @children で渡す。開くときは show()、閉じるときは close() を呼ぶ。
+export component TDialog {
+    in property <string> title;
+    in property <length> dialog-width: 420px;
+    // 覆う範囲（ウィンドウの大きさを渡す）
+    in property <length> overlay-width;
+    in property <length> overlay-height;
+
+    popup := PopupWindow {
+        x: -root.absolute-position.x;
+        y: -root.absolute-position.y;
+        width: root.overlay-width;
+        height: root.overlay-height;
+        close-policy: no-auto-close;
+
+        Rectangle {
+            background: Theme.overlay;
+            // 下の画面へのクリックを止める
+            TouchArea { }
+        }
+
+        Rectangle {
+            width: root.dialog-width;
+            height: content.preferred-height;
+            background: Theme.paper;
+            border-radius: 8px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000066;
+
+            content := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+
+                @children
+            }
+        }
+    }
+
+    public function show() {
+        popup.show();
+    }
+
+    public function close() {
+        popup.close();
+    }
+}
+
+// 画面の下に出て、数秒で消えるトースト。ToastState.show() で出す。
+export component TToast {
+    property <bool> shown: ToastState.shown;
+
+    width: bubble.preferred-width;
+    height: bubble.preferred-height;
+    visible: self.opacity > 0;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: 200ms; }
+
+    bubble := Rectangle {
+        background: Theme.dark ? #f5f5f5 : #323232;
+        border-radius: 4px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #00000055;
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 12px;
+            padding-bottom: 12px;
+            Text {
+                text: ToastState.message;
+                color: Theme.dark ? #000000de : #ffffff;
+                font-size: Theme.font-size;
+            }
+        }
+    }
+
+    // serial が変わるたびに数え直す
+    property <int> serial: ToastState.serial;
+    changed serial => {
+        timer.running = false;
+        timer.running = true;
+    }
+    timer := Timer {
+        interval: 3s;
+        running: false;
+        triggered => {
+            self.running = false;
+            ToastState.hide();
+        }
+    }
+}

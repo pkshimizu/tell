@@ -23,3 +23,6 @@ data/
 *.db
 *.db-shm
 *.db-wal
+
+# Rust (Cargo) build output
+target/
