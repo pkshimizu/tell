@@ -4,4 +4,8 @@
 //! 引数で渡す。
 
 pub mod app_dirs;
+pub mod electron_config;
 pub mod github;
+pub mod settings;
+pub mod update;
+pub mod window_state;
