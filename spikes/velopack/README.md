@@ -248,6 +248,8 @@ tell での表示のしかたの案:
 1. Actions の「Spike Velopack」を main で実行する: `version` = `0.0.1`、`update_repo` = `TEST_REPO`、
    `update_source` = `http`（GitHub 用を試すときは `github`）、`previous_repo` = 空。
 2. 実行のログで、署名・公証の警告が出ていないこと、「Verify package」が通ったことを見る。
+   公証したとき、Portable.zip から展開した `.app` の `stapler validate` で落ちたら、vpk は Portable に
+   staple しないということ。その結果を #211 に書き、`.app` の staple の確認を外してもう一度実行する。
 3. artifact を取ってきて、`TEST_REPO` に Release を作る（Latest にする）。
 
    ```sh

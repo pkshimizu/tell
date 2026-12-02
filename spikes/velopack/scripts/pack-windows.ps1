@@ -87,6 +87,10 @@ if ($env:WINDOWS_PFX_PATH) {
   if (-not $env:WINDOWS_PFX_PASSWORD) {
     throw 'WINDOWS_PFX_PATH を指定したときは WINDOWS_PFX_PASSWORD も指定してください'
   }
+  # --signParams は 1 つの文字列で渡すので、" が入ると引数が壊れる。
+  if ($env:WINDOWS_PFX_PASSWORD.Contains('"') -or $env:WINDOWS_PFX_PATH.Contains('"')) {
+    throw 'WINDOWS_PFX_PATH / WINDOWS_PFX_PASSWORD に " を含められません（--signParams の引数が壊れるため）'
+  }
   $TimestampUrl = if ($env:WINDOWS_TIMESTAMP_URL) { $env:WINDOWS_TIMESTAMP_URL } else { 'http://timestamp.digicert.com' }
   Write-Host '==> 署名する（signtool）'
   # --signParams は Windows の vpk にだけある（signtool.exe に渡す引数）。
