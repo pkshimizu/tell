@@ -10,7 +10,7 @@
 
 ### Code Quality Checks
 
-- ALWAYS run `yarn fix` before committing
+- ALWAYS run `npm run fix` before committing
 - Fix any linter errors before proceeding with commit
 - Ensure the codebase passes all formatting and linting checks
 
