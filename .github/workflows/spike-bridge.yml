@@ -1,0 +1,195 @@
+# ブリッジ（Electron 版 → Rust 版のアプリ内アップデート）の試作（spikes/bridge、#226）の CI と、
+# 人が #209 で Windows の確認に使うファイルを作る試験用の workflow。手順は spikes/bridge/README.md。
+# 試作は #223 で消すので、そのときにこのワークフローも消す。
+# 本番の CI（ci.yml の check）とは別のワークフローにし、マージの条件にはしない。
+#
+# - check: Rust の試作の fmt / clippy / test / build と、ブリッジ用インストーラー（NSIS）のコンパイル
+# - windows-bridge: Velopack のパッケージ・ブリッジ用インストーラー・latest.yml を作る（署名しない）
+# - windows-electron: 試験用のリポジトリを向いた Electron 版（0.0.1）を作る（署名しない）
+# 成果物は Actions の artifact に保存するだけで、Release には書き込まない。macOS は署名・公証が
+# 要るため、ここでは作らない（README の手順で、人が手元で作る）。
+name: Spike (Bridge)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'spikes/bridge/**'
+      - '.github/workflows/spike-bridge.yml'
+  workflow_dispatch:
+    inputs:
+      test_repo:
+        description: '試験用のリポジトリ（owner/name）。Electron 版と Rust 版が更新を取りに行く'
+        required: true
+      version:
+        description: 'Rust 版の版（例: 0.0.2。Electron の試験版 0.0.1 より大きくする）'
+        required: true
+        default: 0.0.2
+
+permissions:
+  contents: read
+
+# PR では新しい push で前の実行を取り消す。workflow_dispatch は実行ごとに別の group にして、
+# README の手順で版 0.0.2 と 0.0.3 を続けて実行しても取り消し合わないようにする。
+concurrency:
+  group: spike-bridge-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # velopack クレート（spikes/bridge/Cargo.toml）と同じ版にする。
+  VPK_VERSION: 1.2.161
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/bridge
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Install NSIS
+        run: scripts/install-nsis.sh "$RUNNER_TEMP/nsis"
+
+      # 中に入れる Setup.exe は仮のファイルにして、スクリプトがコンパイルできることだけを確かめる。
+      - name: Compile bridge installer
+        run: |
+          set -euo pipefail
+          # Windows の makensis.exe には Windows の形のパスを渡す。
+          native() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+          OUT="$RUNNER_TEMP/bridge-check"
+          mkdir -p "$OUT"
+          printf 'dummy' > "$OUT/Setup.exe"
+          MAKENSIS="$(cat "$RUNNER_TEMP/nsis/makensis-path")"
+          if command -v cygpath > /dev/null; then MAKENSIS="$(cygpath -u "$MAKENSIS")"; fi
+          "$MAKENSIS" -V2 -WX \
+            -DVERSION=0.0.2 \
+            "-DSETUP_EXE=$(native "$OUT/Setup.exe")" \
+            "-DOUTFILE=$(native "$OUT/bridge.exe")" \
+            "-DICON=$(native "$GITHUB_WORKSPACE/build/icon.ico")" \
+            "$(native "$PWD/windows/bridge.nsi")"
+          test -s "$OUT/bridge.exe"
+
+  windows-bridge:
+    name: Package bridge (Windows)
+    needs: check
+    runs-on: windows-latest
+    env:
+      OUTPUT_DIR: ${{ github.workspace }}/spikes/bridge/out/releases
+      VERSION: ${{ inputs.version || '0.0.2' }}
+      # PR では仮のリポジトリで作り、パッケージ作りが通ることだけを確かめる。
+      TELL_UPDATE_REPO: ${{ inputs.test_repo || 'example/tell-bridge-test' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+          spikes/bridge/scripts/install-nsis.sh "$RUNNER_TEMP/nsis"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $env:MAKENSIS = (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'nsis/makensis-path')).Trim()
+          ./spikes/bridge/scripts/pack-windows.ps1
+
+      - name: Show update info
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat "$OUTPUT_DIR/latest.yml"
+          cat "$OUTPUT_DIR/direct/latest.yml"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: bridge-windows
+          path: ${{ env.OUTPUT_DIR }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows-electron:
+    name: Build Electron for bridge test (Windows)
+    runs-on: windows-latest
+    env:
+      TEST_REPO: ${{ inputs.test_repo || 'example/tell-bridge-test' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          spikes/bridge/scripts/build-electron.sh --win
+          mkdir -p electron-out
+          mv dist/tell-0.0.1-win-setup.exe electron-out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: electron-windows
+          # ファイル名は Build のステップにだけ書く（フォルダごと上げる）。
+          path: electron-out/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

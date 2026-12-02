@@ -1,0 +1,22 @@
+# ブリッジ（Electron 版 → Rust 版のアプリ内アップデート）を確かめるための試作（#226 / #209）。
+# 本番のコードではない。#223 で spikes/ ごと消す。
+# リポジトリのルートに Cargo の workspace ができても巻き込まれないよう、単独の workspace にする。
+[workspace]
+
+[package]
+# Velopack の packId・実行ファイルの名前を本番と同じ tell にする。
+name = "tell"
+version = "0.0.0"
+edition = "2024"
+# README の「要るもの」と同じ版にする。
+rust-version = "1.95"
+publish = false
+license = "MIT"
+
+[dependencies]
+slint = "1.19.1"
+# file-logging / public-utils: 更新の経過を Velopack のログのファイルで確かめるため（logging を使う）。
+velopack = { version = "1.2.161", features = ["file-logging", "public-utils"] }
+
+[profile.release]
+strip = true
