@@ -102,6 +102,74 @@ The release asset file names are defined once in `.github/scripts/release-state.
 (`releaseAssets`). If you change an `artifactName`, update it as well; the tests in
 `.github/scripts/release-state.test.mjs` fail when the two disagree.
 
+## Rust + Slint 版（移植中）
+
+tell を Rust + Slint に移している（#224、プランは `docs/plans/done/20261202-port-to-rust-slint.md`）。
+Rust 版のコードは、リポジトリのルートの Cargo の workspace にある。`spikes/` の試作はそれぞれ独立した
+workspace で、ここには入らない。
+
+### 必要なもの
+
+- [rustup](https://rustup.rs/)。Rust の版は `rust-toolchain.toml` で決めてあり、`cargo` を初めて動かした
+  ときに rustup が入れる（自動で入らないときは `rustup toolchain install`）
+- macOS: Xcode の Command Line Tools
+- Windows: Visual Studio の Build Tools（C++ のワークロードと Windows SDK。リソースの埋め込みに `rc.exe`
+  を使う）
+
+### 構成
+
+```
+Cargo.toml              # workspace。版は [workspace.package] の version（#221 で版の正をここに移す）
+rust-toolchain.toml     # Rust の版
+crates/
+├── tell-core/          # UI にも通信にも依存しないロジック（テストはここに厚く書く）
+└── tell-app/           # 実行ファイル（tell / tell.exe）。build.rs で ui/ をコンパイルする
+ui/
+├── app-window.slint    # ウィンドウ（build.rs の入口）
+├── theme.slint         # 色と文字の大きさ
+├── components/         # 自前の部品
+├── screens/            # 画面（components/ の部品と theme.slint だけを使う）
+└── translations/       # 翻訳の .po（#132。置くと build.rs が組み込む）
+assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
+packaging/macos/        # .app の組み立て
+```
+
+設定とログのフォルダ（`crates/tell-core/src/app_dirs.rs`）:
+
+| OS      | 設定フォルダ                                      | ログフォルダ                        |
+| ------- | ------------------------------------------------- | ----------------------------------- |
+| macOS   | `~/Library/Application Support/net.noncore.tell/` | `~/Library/Logs/net.noncore.tell/`  |
+| Windows | `%APPDATA%\noncore\tell\config\`                  | `%LOCALAPPDATA%\noncore\tell\logs\` |
+
+Electron 版の設定フォルダ（`tell/`）とは分けている。
+
+### 動かす・確かめる
+
+```bash
+# 空のウィンドウが開く（起動時に設定とログのフォルダを標準エラーに出す）
+$ cargo run
+
+# コミットの前に通す（CI の rust ジョブも同じことを macOS と Windows で行う）
+$ cargo fmt --all
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ cargo test --workspace
+```
+
+### macOS の .app を組み立てる
+
+```bash
+# リリースのビルドで target/macos/tell.app を作る（署名なし。開発のビルドなら PROFILE=dev）
+$ packaging/macos/build-app.sh
+$ open target/macos/tell.app
+```
+
+Info.plist は `packaging/macos/Info.plist.in` から作り、bundle ID は `net.noncore.tell`、版は
+`Cargo.toml` の `[workspace.package]` の version を入れる。Universal にする・署名する・Velopack で包む
+のは配布の Issue で足す。
+
+Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
+（`assets/icon.ico` と `Cargo.toml` の版）。
+
 ## Architecture
 
 tell is a desktop application built with Electron + React + TypeScript.
@@ -181,7 +249,9 @@ the tag, the GitHub Release and the uploads are created automatically.
 ### Release Steps
 
 1. **Prepare the release pull request**: **Actions → Prepare Release → Run workflow** on `main`,
-   choosing `patch`, `minor` or `major`. The workflow bumps `package.json` / `package-lock.json`
+   choosing `patch`, `minor` or `major`. The workflow bumps `package.json` / `package-lock.json`,
+   sets the Rust version (`[workspace.package]` in `Cargo.toml` and the `tell-*` entries in
+   `Cargo.lock`) to the same value with `.github/scripts/cargo-version.mjs`, commits them
    on a `release/v{version}` branch and opens a pull request labeled `release`, with a preview of
    the release notes. It refuses to run while the current version is not published yet, while
    another release pull request is open, or when the next version already has a release.
@@ -210,8 +280,10 @@ Notes:
   (`workflow_dispatch`). It moves the existing draft to the latest commit and rebuilds it.
 - **To discard a failed draft**, delete it with `gh release delete v{version} --yes` (a draft has no
   git tag until it is published, so there is no tag to clean up). `main` still has the bumped version,
-  so merge a pull request that reverts `package.json` / `package-lock.json` to the previous version
-  before running Prepare Release again. To retry the same version, rebuild it instead (see above).
+  so merge a pull request that reverts `package.json` / `package-lock.json` / `Cargo.toml` /
+  `Cargo.lock` to the previous version before running Prepare Release again (the `check` CI fails
+  while the Cargo version differs from `package.json`; revert the Cargo files with
+  `node .github/scripts/cargo-version.mjs {previous version}`). To retry the same version, rebuild it instead (see above).
 - A `package.json` change that does not bump the version (e.g. a dependency update) does not start a
   release.
 

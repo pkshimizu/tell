@@ -15,6 +15,10 @@ files:
   # electron-builder の既定除外は electron-builder.{yml,yaml,...} だけなので、
   # 分割した設定ファイルが app.asar に同梱されないよう明示的に除外する。
   - '!electron-builder.*.{yml,yaml}'
+  # Rust + Slint 版（#224）のフォルダ・ファイルは Electron 版のパッケージに入れない。
+  # target/ は cargo のビルド結果で大きく、ビルド中に書き換わるため走査させない。
+  - '!{target,crates,ui,assets,packaging,spikes}/**'
+  - '!{Cargo.toml,Cargo.lock,rust-toolchain.toml}'
 asarUnpack:
   - resources/**
 win:

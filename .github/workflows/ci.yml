@@ -1,4 +1,5 @@
 # PR ごとに lint・型チェック・テストを実行する。
+# check は Electron 版（npm）、rust は Rust + Slint 版（Cargo の workspace）を確かめる。
 # 既定のブランチのルールセットで、このワークフローの check ジョブの合格をマージの条件にしている。
 # Tasuki（.tasuki/config.yaml の merge: auto）も、この結果を見てマージする。
 name: CI
@@ -44,3 +45,76 @@ jobs:
 
       - name: Test
         run: npm test
+
+  # Rust + Slint 版（crates/、ui/）の整形・lint・テスト。macOS と Windows の両方で動かす。
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    # 依存のビルドがキャッシュされないときでも 10 分弱で終わる。止まったときに長く占有しないよう切る
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # rust-toolchain.toml の版（rustfmt・clippy を含む）を入れる
+      - name: Setup Rust
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # cargo の依存（レジストリ）とビルド結果をキャッシュする。外部の action を使わず actions/cache で行う。
+      # pull_request のキャッシュは PR ごとに分かれるので、同じ PR の 2 回目以降の push で効く
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --workspace
+
+      - name: Build
+        run: cargo build --locked --workspace
+
+      - name: Assemble macOS app
+        if: runner.os == 'macOS'
+        env:
+          PROFILE: dev
+        run: packaging/macos/build-app.sh
+
+      # build.rs が埋め込んだリソース（版・名前）を確かめる。アイコンは人が実機で確かめる
+      - name: Check Windows resources
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkgid = cargo pkgid -p tell-app
+          if ($LASTEXITCODE -ne 0) { throw 'cargo pkgid に失敗しました' }
+          $version = $pkgid -replace '.*[@#]', ''
+          $info = (Get-Item target/debug/tell.exe).VersionInfo
+          $info | Format-List ProductName, FileDescription, FileVersion, ProductVersion
+          if ($info.ProductName -ne 'tell') { throw "ProductName が tell ではありません: $($info.ProductName)" }
+          if (-not $info.ProductVersion.StartsWith($version)) { throw "ProductVersion が $version ではありません: $($info.ProductVersion)" }

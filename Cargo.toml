@@ -1,0 +1,31 @@
+# tell の Rust + Slint 版（#224）の Cargo の workspace。
+# spikes/ の試作はそれぞれ独立した workspace にしてあり、ここには入れない（#223 で消す）。
+[workspace]
+resolver = "3"
+members = ["crates/tell-core", "crates/tell-app"]
+
+# 版・edition などはここにまとめ、各クレートは `.workspace = true` で受け取る。
+# 版の正は今は package.json だが、#221 でここに移す。それまでは package.json と同じ値にそろえる。
+[workspace.package]
+version = "0.2.2"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+tell-core = { path = "crates/tell-core" }
+slint = "1.19.1"
+slint-build = "1.19.1"
+directories = "6"
+winresource = "0.1"
+
+[workspace.lints.rust]
+# forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+strip = true
