@@ -29,8 +29,10 @@ on:
 permissions:
   contents: read
 
+# PR では新しい push で前の実行を取り消す。workflow_dispatch は実行ごとに別の group にして、
+# README の手順で版 0.0.2 と 0.0.3 を続けて実行しても取り消し合わないようにする。
 concurrency:
-  group: spike-bridge-${{ github.event.pull_request.number || github.ref }}
+  group: spike-bridge-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -186,7 +188,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: electron-windows
-          path: electron-out/tell-0.0.1-win-setup.exe
+          # ファイル名は Build のステップにだけ書く（フォルダごと上げる）。
+          path: electron-out/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

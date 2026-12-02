@@ -3,7 +3,7 @@
 ; Electron 版（electron-updater）が latest.yml から取ってきて、サイレント実行の引数
 ; （--updated /S --force-run）を付けて起動するインストーラー。次のことを順に行う。
 ;   1. 中に入れた Velopack の Setup.exe を --silent で実行し、Rust 版を %LocalAppData%\tell に入れる
-;      （失敗したら Electron 版を残したまま終わる）
+;      （失敗したら Electron 版を残したまま終わる。--force-run が付いていれば Electron 版を起動し直す）
 ;   2. Electron 版（%LocalAppData%\Programs\tell）を、そのアンインストーラーでサイレントに消す。
 ;      設定フォルダ（%APPDATA%\tell）は消さない（--delete-app-data を付けない。tell は
 ;      deleteAppDataOnUninstall も指定していない）
@@ -31,6 +31,7 @@ Unicode true
 ; Electron 版（electron-builder の NSIS、one-click・ユーザーごと）の入れ先とアンインストーラー。
 !define ELECTRON_DIR "$LOCALAPPDATA\Programs\tell"
 !define ELECTRON_UNINSTALLER "Uninstall tell.exe"
+!define ELECTRON_EXE "${ELECTRON_DIR}\tell.exe"
 ; Velopack が Rust 版を入れる先（packId = tell）。tell.exe はそこにある起動用の実行ファイル。
 !define VELOPACK_EXE "$LOCALAPPDATA\tell\tell.exe"
 !define LOG_FILE "$TEMP\tell-bridge.log"
@@ -116,6 +117,15 @@ Section
   Return
 
 fail:
+  ; electron-updater はインストーラーを起動したあとに Electron 版を終わらせるので、--force-run が
+  ; 付いていれば、残した Electron 版を起動し直す（アプリが消えたように見えないようにする）。
+  ClearErrors
+  ${GetOptions} $Params "--force-run" $1
+  ${IfNot} ${Errors}
+  ${AndIf} ${FileExists} "${ELECTRON_EXE}"
+    Exec '"${ELECTRON_EXE}"'
+    !insertmacro Log "Electron 版を起動し直しました"
+  ${EndIf}
   FileClose $Log
   SetErrorLevel 1
 SectionEnd

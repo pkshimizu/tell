@@ -183,8 +183,23 @@ files+=("$MAC/tell-0.0.2-bridge-mac.zip" "$MAC/latest-mac.yml" "$WIN/direct/late
 gh release create v0.0.2 --repo "$TEST_REPO" --title v0.0.2 --notes 'ブリッジの試験（#209）' "${files[@]}"
 ```
 
-`v0.0.3` は、確認の M3 / W3 の前に、同じようにして作る。0.0.3 には `latest*.yml` とブリッジのファイルは
-要らない（Velopack のファイルと `releases.*.json` だけ）。
+`v0.0.3` は、同じようにして作る。0.0.3 には `latest*.yml` とブリッジのファイルは要らない（Velopack の
+ファイルと `releases.*.json` だけ）。
+
+**Release を出す順番**: electron-updater も Velopack も Latest の Release しか見ない。`v0.0.3` には
+`latest*.yml` を置かないので、`v0.0.3` が Latest になると、Electron 0.0.1 の更新の確認が失敗し、M1 / W4 /
+W1 を試せなくなる。そのため、**M1・M2・W4・W1・W2 をすべて終えてから `v0.0.3` を作り**、M3 / W3 に進む。
+
+順番を間違えたとき（または M3 / W3 のあとに M1 / W4 / W1 をやり直すとき）は、`v0.0.3` を消して `v0.0.2` を
+Latest に戻す。
+
+```sh
+gh release delete v0.0.3 --repo "$TEST_REPO" --cleanup-tag --yes
+gh release edit v0.0.2 --repo "$TEST_REPO" --latest   # 念のため Latest に戻す
+```
+
+消したくなければ、`gh release edit v0.0.2 --repo "$TEST_REPO" --latest` だけで `v0.0.2` を Latest に戻せる
+（M3 / W3 に戻るときは `gh release edit v0.0.3 --repo "$TEST_REPO" --latest`）。
 
 ## 5. 確かめる項目（#209 の「やること」と 1 対 1）
 
@@ -204,18 +219,25 @@ gh release create v0.0.2 --repo "$TEST_REPO" --title v0.0.2 --notes 'ブリッ�
 | M0  | 試験用の Release を用意し、`.app` を署名・公証する                 | 上の 1〜4                                                                                                                                                                                                      | `pack-macos.sh` のログで署名・公証の検証が通る。Electron 版と Rust 版の designated requirement の Team ID が同じ（Electron 版は `codesign -d -r- /Applications/tell.app`） |
 | M1  | `/Applications` の Electron 版から Rust 版に入れ替わり、起動するか | `dist/tell-0.0.1-universal-mac.dmg` から `/Applications` に入れて起動する（`/Applications` の外では更新が無効になる）。10 秒ほどで更新の確認が始まり、ダウンロードが終わったら、再起動を促す表示から再起動する | 「Hello, tell 0.0.2」が出て、「（Velopack の管理の外）」が付いていない。実行ファイルが `/Applications/tell.app/Contents/MacOS/tell`                                        |
 | M2  | 設定フォルダが残るか                                               | M1 のあとの画面の「Electron 版の設定フォルダ」を見る。Finder でも見る                                                                                                                                          | 「（あり・N 件）」で、入れ替える前と同じファイルがある                                                                                                                     |
-| M3  | 入れ替わったあとに Velopack の次の版を受け取れるか                 | `v0.0.3` を作り、Rust 版の「更新を確認」を押す                                                                                                                                                                 | 再起動して「Hello, tell 0.0.3」が出る。失敗したら画面の文と、Velopack のログ（画面の「ログ:」）を記録する                                                                  |
+| M3  | 入れ替わったあとに Velopack の次の版を受け取れるか                 | M1・M2 と W1・W2 のあとに `v0.0.3` を作り（4 の順番）、「更新を確認」を押す                                                                                                                                    | 再起動して「Hello, tell 0.0.3」が出る。失敗したら画面の文と、Velopack のログ（画面の「ログ:」）を記録する                                                                  |
 
 ### Windows
 
-| #   | #209 の「やること」                                      | 手順                                                                                                                                                                                                                                    | 期待すること                                                                                                                                                                                     |
-| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| W4  | Velopack の `Setup.exe` が Electron の引数のままで動くか | Release に `direct/latest.yml`（`tell-win-Setup.exe` を指す）を置いた状態で、`tell-0.0.1-win-setup.exe` を入れて起動し、更新の再起動をする。electron-updater は `Setup.exe --updated /S --force-run` を実行する                         | 動けば Rust 版 0.0.2 が `%LocalAppData%\tell` に入って起動する。動かなければ何も起きないか、エラーが出る。どちらでも Velopack のログ（`%LocalAppData%\velopack\`）と Electron 版のログを記録する |
-| W1  | 動かなければ、ブリッジ用インストーラーで入れ替わるか     | 状態を戻す（下の「やり直し」）。`latest.yml` をブリッジ用に替える: `gh release upload v0.0.2 --repo "$TEST_REPO" --clobber "$WIN/tell-0.0.2-bridge-win-setup.exe" "$WIN/latest.yml"`。Electron 0.0.1 を入れて起動し、更新の再起動をする | Rust 版 0.0.2 が起動する。`%LocalAppData%\Programs\tell` が消えている。`%TEMP%\tell-bridge.log` に各段の結果が出ている。デスクトップとスタートメニューの「tell」が Rust 版を開く                 |
-| W2  | 設定フォルダ（`%APPDATA%\tell`）が残るか                 | W1（W4 で入れ替わったなら W4）のあとの画面と、エクスプローラーで見る                                                                                                                                                                    | 「（あり・N 件）」で、入れ替える前と同じファイルがある。W4 で入れ替わったときは、Electron 版が残っているか（`%LocalAppData%\Programs\tell`）も記録する                                           |
-| W3  | 入れ替わったあとに Velopack の次の版を受け取れるか       | `v0.0.3` を作り、Rust 版の「更新を確認」を押す                                                                                                                                                                                          | 再起動して「Hello, tell 0.0.3」が出る                                                                                                                                                            |
+| #   | #209 の「やること」                                      | 手順                                                                                                                                                                                                                                    | 期待すること                                                                                                                                                                                                                                    |
+| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| W4  | Velopack の `Setup.exe` が Electron の引数のままで動くか | Release に `direct/latest.yml`（`tell-win-Setup.exe` を指す）を置いた状態で、`tell-0.0.1-win-setup.exe` を入れて起動し、更新の再起動をする。electron-updater は `Setup.exe --updated /S --force-run` を実行する                         | 動けば Rust 版 0.0.2 が `%LocalAppData%\tell` に入って起動する。動かなければ何も起きないか、エラーが出る。どちらでも Velopack のログ（`%LocalAppData%\velopack\`）と Electron 版のログを記録する                                                |
+| W1  | 動かなければ、ブリッジ用インストーラーで入れ替わるか     | 状態を戻す（下の「やり直し」）。`latest.yml` をブリッジ用に替える: `gh release upload v0.0.2 --repo "$TEST_REPO" --clobber "$WIN/tell-0.0.2-bridge-win-setup.exe" "$WIN/latest.yml"`。Electron 0.0.1 を入れて起動し、更新の再起動をする | Rust 版 0.0.2 が起動する。`%LocalAppData%\Programs\tell` が消えている。`%TEMP%\tell-bridge.log` に各段の結果が出ている。デスクトップとスタートメニューの「tell」が Rust 版を開く。Rust 版が 1 つだけ起動する（下の「W1 で二重に起動したとき」） |
+| W2  | 設定フォルダ（`%APPDATA%\tell`）が残るか                 | W1（W4 で入れ替わったなら W4）のあとの画面と、エクスプローラーで見る                                                                                                                                                                    | 「（あり・N 件）」で、入れ替える前と同じファイルがある。W4 で入れ替わったときは、Electron 版が残っているか（`%LocalAppData%\Programs\tell`）も記録する                                                                                          |
+| W3  | 入れ替わったあとに Velopack の次の版を受け取れるか       | M1・M2 と W1・W2 のあとに `v0.0.3` を作り（4 の順番）、「更新を確認」を押す                                                                                                                                                             | 再起動して「Hello, tell 0.0.3」が出る                                                                                                                                                                                                           |
 
 W4 は、Setup.exe が動いても動かなくても、W1 も試す（ブリッジを使うときの手順を確かめておくため）。
+
+**W1 で二重に起動したとき**: ブリッジは、Velopack の Setup.exe を `--silent` で実行すると入れたあとに
+アプリが起動しない、と見込んで、`--force-run` のときに自分で Rust 版を起動する。W1 のあと Rust 版の窓が 2 つ
+出たら（タスクマネージャーで `tell.exe` が 2 つ）、Setup.exe が `--silent` でも起動している。#209 の W1 の
+メモに「二重に起動した」と、`%TEMP%\tell-bridge.log` と Velopack のログを記録する。そのときは
+`bridge.nsi` の 3. の `Exec` を消す（Setup.exe に起動を任せる）か、Setup.exe の起動を止める引数があれば
+それを付ける、で直す見当。
 
 ### やり直し（状態を戻す）
 
@@ -284,7 +306,8 @@ W4 は、Setup.exe が動いても動かなくても、W1 も試す（ブリッ�
 ### ブリッジ用インストーラーの作り（`windows/bridge.nsi`）
 
 - 順番は「Velopack の Setup.exe → Electron 版を消す」。Setup.exe が失敗したら Electron 版を残して終わる
-  （利用者が何も使えなくなるのを避けるため）。
+  （利用者が何も使えなくなるのを避けるため）。そのとき `--force-run` が付いていれば、残した Electron 版を
+  起動し直す（electron-updater はインストーラーを起動したあとに Electron 版を終わらせるため）。
 - Setup.exe は `--silent` で実行する（Velopack の文書では、`--silent` で入れたあとに起動しない）。
   そのため、`--force-run` が付いていたら、ブリッジが `%LocalAppData%\tell\tell.exe` を起動する。
 - Electron 版のアンインストーラーは `_?=` を付けて、終わるまで待つ（その代わり、アンインストーラー自身と
