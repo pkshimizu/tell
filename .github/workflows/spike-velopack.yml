@@ -1,0 +1,331 @@
+name: Spike Velopack
+
+# Velopack でのパッケージ作り・署名・公証を確かめるための試験用の workflow（#228 / #211）。
+# 本番のリリースには使わない。#223 で spikes/ と一緒に消す。
+# 手順は spikes/velopack/README.md を見ること。
+#
+# 署名・公証は workflow_dispatch のときだけ、Secrets がそろっていれば行う。そろっていなければ
+# 署名なしで作る。成果物は Actions の artifact に保存するだけで、Release には書き込まない。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'パッケージの版（例: 0.0.1）'
+        required: true
+        default: 0.0.1
+      update_repo:
+        description: 'アプリが更新を取る GitHub のリポジトリ（owner/name。空なら pkshimizu/tell）'
+        required: false
+        default: ''
+      update_source:
+        description: 'アプリの更新の取得元（http = releases/latest/download、github = GitHub の API）'
+        type: choice
+        options: [http, github]
+        default: http
+      previous_repo:
+        description: '差分の更新を作るために前の版を取ってくるリポジトリ（owner/name。空なら差分を作らない）'
+        required: false
+        default: ''
+  # 一時的: main にマージされるまで dispatch できないため、PR の中で署名なしの処理を確かめる。
+  # 確かめたら、マージの前に消す（#228）。
+  pull_request:
+    branches: [main]
+    paths:
+      - spikes/velopack/**
+      - .github/workflows/spike-velopack.yml
+
+permissions:
+  contents: read
+
+env:
+  # velopack クレート（spikes/velopack/Cargo.toml）と同じ版にする。
+  VPK_VERSION: 1.2.161
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  macos:
+    name: Package macOS
+    runs-on: macos-latest
+    env:
+      OUTPUT_DIR: ${{ github.workspace }}/spikes/velopack/out/releases
+      VERSION: ${{ inputs.version || '0.0.1' }}
+      TELL_UPDATE_REPO: ${{ inputs.update_repo }}
+      TELL_UPDATE_SOURCE: ${{ inputs.update_source }}
+      PREVIOUS_REPO: ${{ inputs.previous_repo }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+
+      # 依存のビルドスクリプトが動くビルドは、証明書をキーチェーンに入れる前に済ませておく。
+      # pack-macos.sh の中のビルドは、ここでできたものを使う。
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --manifest-path spikes/velopack/Cargo.toml --target "$target"
+          done
+
+      - name: Prepare signing
+        id: signing
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_INSTALLER_LINK: ${{ secrets.CSC_INSTALLER_LINK }}
+          CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN: ${{ runner.temp }}/tell-spike-signing.keychain-db
+        run: |
+          set -euo pipefail
+          output() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+
+          if [ "$EVENT_NAME" != workflow_dispatch ]; then
+            echo "::notice::workflow_dispatch 以外では署名しません"
+            exit 0
+          fi
+          if [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ]; then
+            echo "::warning::CSC_LINK / CSC_KEY_PASSWORD が無いため、署名なしで作ります"
+            exit 0
+          fi
+
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          output keychain "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          import_p12() {
+            local base64_value="$1" password="$2" file
+            file="$(mktemp "$RUNNER_TEMP/cert.XXXXXX")"
+            printf '%s' "$base64_value" | base64 --decode > "$file"
+            security import "$file" -k "$KEYCHAIN" -P "$password" -f pkcs12 \
+              -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild
+            rm -f "$file"
+          }
+
+          import_p12 "$CSC_LINK" "$CSC_KEY_PASSWORD"
+          if [ -n "$CSC_INSTALLER_LINK" ] && [ -n "$CSC_INSTALLER_KEY_PASSWORD" ]; then
+            import_p12 "$CSC_INSTALLER_LINK" "$CSC_INSTALLER_KEY_PASSWORD"
+          else
+            echo "::warning::CSC_INSTALLER_LINK / CSC_INSTALLER_KEY_PASSWORD が無いため、.pkg は署名しません"
+          fi
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          # codesign / productsign が見つけられるよう、検索の対象に足す。
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            line="${line//\"/}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            EXISTING_KEYCHAINS+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+
+          IDENTITIES="$(security find-identity -v "$KEYCHAIN")"
+          APP_IDENTITY="$(sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' <<< "$IDENTITIES" | head -n 1)"
+          INSTALL_IDENTITY="$(sed -n 's/.*"\(Developer ID Installer: .*\)"$/\1/p' <<< "$IDENTITIES" | head -n 1)"
+          if [ -z "$APP_IDENTITY" ]; then
+            echo "::error::CSC_LINK に Developer ID Application の証明書がありません"
+            exit 1
+          fi
+          output app_identity "$APP_IDENTITY"
+          output install_identity "$INSTALL_IDENTITY"
+
+          if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            xcrun notarytool store-credentials tell-spike-notary \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$KEYCHAIN"
+            output notary_profile tell-spike-notary
+          else
+            echo "::warning::APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID が無いため、公証しません"
+          fi
+
+      - name: Package
+        shell: bash
+        env:
+          APPLE_SIGN_APP_IDENTITY: ${{ steps.signing.outputs.app_identity }}
+          APPLE_SIGN_INSTALL_IDENTITY: ${{ steps.signing.outputs.install_identity }}
+          APPLE_NOTARY_PROFILE: ${{ steps.signing.outputs.notary_profile }}
+          APPLE_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+          # 前の版を取ってくるときの API の回数制限を緩めるため（読み取りだけ）。
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          spikes/velopack/scripts/pack-macos.sh
+
+      # 署名・公証したものは、アップロードより前に確かめる。署名なしのときは中身の形だけ確かめる。
+      - name: Verify package
+        shell: bash
+        env:
+          APP_SIGNED: ${{ steps.signing.outputs.app_identity != '' }}
+          INSTALLER_SIGNED: ${{ steps.signing.outputs.install_identity != '' }}
+          NOTARIZED: ${{ steps.signing.outputs.notary_profile != '' }}
+        run: |
+          set -euo pipefail
+          EXTRACT_DIR="$(mktemp -d)"
+          trap 'rm -rf "$EXTRACT_DIR"' EXIT
+
+          PKG="$OUTPUT_DIR/tell-osx-Setup.pkg"
+          ZIP="$OUTPUT_DIR/tell-osx-Portable.zip"
+          test -f "$PKG"
+          test -f "$ZIP"
+          ditto -x -k "$ZIP" "$EXTRACT_DIR"
+          APP="$EXTRACT_DIR/tell.app"
+          test -d "$APP"
+          ARCHS="$(lipo -archs "$APP/Contents/MacOS/tell")"
+          for arch in x86_64 arm64; do
+            if [[ " $ARCHS " != *" $arch "* ]]; then
+              echo "::error::$arch がありません: $ARCHS"
+              exit 1
+            fi
+          done
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")" = net.noncore.tell
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$VERSION"
+
+          if [ "$APP_SIGNED" = true ]; then
+            codesign --verify --deep --strict --verbose=2 "$APP"
+          fi
+          if [ "$INSTALLER_SIGNED" = true ]; then
+            pkgutil --check-signature "$PKG"
+          fi
+          if [ "$NOTARIZED" = true ]; then
+            xcrun stapler validate "$APP"
+            spctl --assess --verbose --type exec "$APP"
+            if [ "$INSTALLER_SIGNED" = true ]; then
+              xcrun stapler validate "$PKG"
+              spctl --assess --verbose --type install "$PKG"
+            fi
+          fi
+
+      - name: Remove signing keychain
+        if: always() && steps.signing.outputs.keychain != ''
+        shell: bash
+        env:
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: security delete-keychain "$KEYCHAIN" || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: velopack-macos
+          path: ${{ env.OUTPUT_DIR }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  windows:
+    name: Package Windows
+    runs-on: windows-latest
+    env:
+      OUTPUT_DIR: ${{ github.workspace }}/spikes/velopack/out/releases
+      VERSION: ${{ inputs.version || '0.0.1' }}
+      TELL_UPDATE_REPO: ${{ inputs.update_repo }}
+      TELL_UPDATE_SOURCE: ${{ inputs.update_source }}
+      PREVIOUS_REPO: ${{ inputs.previous_repo }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet tool install --global vpk --version $env:VPK_VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # 依存のビルドスクリプトが動くビルドは、証明書を書き出す前に済ませておく。
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo build --release --locked --manifest-path spikes/velopack/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prepare signing
+        id: signing
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          WINDOWS_CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          WINDOWS_CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          PFX_PATH: ${{ runner.temp }}/tell-spike-signing.pfx
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EVENT_NAME -ne 'workflow_dispatch') {
+            Write-Host '::notice::workflow_dispatch 以外では署名しません'
+            exit 0
+          }
+          if (-not $env:WINDOWS_CSC_LINK -or -not $env:WINDOWS_CSC_KEY_PASSWORD) {
+            Write-Host '::warning::WINDOWS_CSC_LINK / WINDOWS_CSC_KEY_PASSWORD が無いため、署名なしで作ります'
+            exit 0
+          }
+          [IO.File]::WriteAllBytes($env:PFX_PATH, [Convert]::FromBase64String($env:WINDOWS_CSC_LINK))
+          "pfx_path=$($env:PFX_PATH)" >> $env:GITHUB_OUTPUT
+
+      - name: Package
+        shell: pwsh
+        env:
+          WINDOWS_PFX_PATH: ${{ steps.signing.outputs.pfx_path }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if (-not $env:WINDOWS_PFX_PATH) { Remove-Item Env:WINDOWS_PFX_PASSWORD -ErrorAction SilentlyContinue }
+          ./spikes/velopack/scripts/pack-windows.ps1
+
+      - name: Verify package
+        shell: pwsh
+        env:
+          SIGNED: ${{ steps.signing.outputs.pfx_path != '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Setup = Join-Path $env:OUTPUT_DIR 'tell-win-Setup.exe'
+          if (-not (Test-Path -PathType Leaf $Setup)) { throw "$Setup がありません" }
+          if ($env:SIGNED -eq 'true') {
+            $Signature = Get-AuthenticodeSignature $Setup
+            if ($Signature.Status -ne 'Valid') { throw "Setup.exe の署名が有効ではありません: $($Signature.Status)" }
+          }
+
+      - name: Remove signing certificate
+        if: always() && steps.signing.outputs.pfx_path != ''
+        shell: pwsh
+        env:
+          PFX_PATH: ${{ steps.signing.outputs.pfx_path }}
+        run: Remove-Item -Force -ErrorAction SilentlyContinue $env:PFX_PATH
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: velopack-windows
+          path: ${{ env.OUTPUT_DIR }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

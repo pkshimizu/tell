@@ -23,3 +23,6 @@ data/
 *.db
 *.db-shm
 *.db-wal
+
+# Rust のビルド結果
+target/
