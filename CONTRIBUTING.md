@@ -143,16 +143,35 @@ packaging/macos/        # .app の組み立て
 
 Electron 版の設定フォルダ（`tell/`）とは分けている。
 
+保存するもの（#216）:
+
+| もの                   | 場所                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| PAT                    | OS の資格情報の保存場所（service `net.noncore.tell.github`、account はアカウントの ID） |
+| アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT は入れない）                                        |
+| ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                       |
+
+- `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
+  読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）
+- 初めての起動で、Electron 版の `config.json`（設定フォルダの `tell/`）を取り込む。取り込んだことは
+  `settings.json` の `electron_import` に記録する。消すと、次の起動でもう一度取り込む
+  （`crates/tell-app/src/migration.rs`）
+
 ### 動かす・確かめる
 
 ```bash
-# 空のウィンドウが開く（起動時に設定とログのフォルダを標準エラーに出す）
+# 空のウィンドウが開く（起動時に設定とログのフォルダをログに出す）
+# 注意: Electron 版の設定があると取り込む（PAT は Keychain / 資格情報マネージャーに置く）
 $ cargo run
 
 # コミットの前に通す（CI の rust ジョブも同じことを macOS と Windows で行う）
 $ cargo fmt --all
 $ cargo clippy --workspace --all-targets -- -D warnings
 $ cargo test --workspace
+
+# 実機の資格情報の保存場所と、実際の GitHub を使うテスト（ふだんは動かさない）
+$ cargo test -p tell-app -- --ignored keyring
+$ TELL_TEST_GITHUB_TOKEN=<PAT> cargo test -p tell-app -- --ignored real_github --nocapture
 ```
 
 ### macOS の .app を組み立てる

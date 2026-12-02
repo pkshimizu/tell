@@ -44,6 +44,8 @@ pub enum OtherError {
     },
     /// 応答を読めなかった（JSON でない・形が違う）
     InvalidResponse { detail: String },
+    /// 応答が届かなかった（接続できない・時間切れなど）。tell-app の API クライアントが作る
+    Network { detail: String },
 }
 
 impl GitHubError {
