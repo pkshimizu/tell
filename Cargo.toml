@@ -18,6 +18,8 @@ tell-core = { path = "crates/tell-core" }
 slint = "1.19.1"
 slint-build = "1.19.1"
 directories = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 winresource = "0.1"
 
 [workspace.lints.rust]
