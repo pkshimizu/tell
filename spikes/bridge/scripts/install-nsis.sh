@@ -26,7 +26,8 @@ if [ "$ACTUAL" != "$NSIS_SHA256" ]; then
   echo "::error::NSIS の SHA-256 が合いません: $ACTUAL" >&2
   exit 1
 fi
-tar -xzf "$ARCHIVE" -C "$DIR"
+# 同じく標準入力から読ませる。GNU tar は -f の `D:\...` を「ホスト D のファイル」と解釈する。
+tar -xzf - -C "$DIR" < "$ARCHIVE"
 rm -f "$ARCHIVE"
 
 case "$(uname -s)" in
