@@ -249,7 +249,9 @@ the tag, the GitHub Release and the uploads are created automatically.
 ### Release Steps
 
 1. **Prepare the release pull request**: **Actions → Prepare Release → Run workflow** on `main`,
-   choosing `patch`, `minor` or `major`. The workflow bumps `package.json` / `package-lock.json`
+   choosing `patch`, `minor` or `major`. The workflow bumps `package.json` / `package-lock.json`,
+   sets the Rust version (`[workspace.package]` in `Cargo.toml` and the `tell-*` entries in
+   `Cargo.lock`) to the same value with `.github/scripts/cargo-version.mjs`, commits them
    on a `release/v{version}` branch and opens a pull request labeled `release`, with a preview of
    the release notes. It refuses to run while the current version is not published yet, while
    another release pull request is open, or when the next version already has a release.
@@ -278,8 +280,10 @@ Notes:
   (`workflow_dispatch`). It moves the existing draft to the latest commit and rebuilds it.
 - **To discard a failed draft**, delete it with `gh release delete v{version} --yes` (a draft has no
   git tag until it is published, so there is no tag to clean up). `main` still has the bumped version,
-  so merge a pull request that reverts `package.json` / `package-lock.json` to the previous version
-  before running Prepare Release again. To retry the same version, rebuild it instead (see above).
+  so merge a pull request that reverts `package.json` / `package-lock.json` / `Cargo.toml` /
+  `Cargo.lock` to the previous version before running Prepare Release again (the `check` CI fails
+  while the Cargo version differs from `package.json`; revert the Cargo files with
+  `node .github/scripts/cargo-version.mjs {previous version}`). To retry the same version, rebuild it instead (see above).
 - A `package.json` change that does not bump the version (e.g. a dependency update) does not start a
   release.
 
