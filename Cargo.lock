@@ -4335,6 +4335,10 @@ dependencies = [
 [[package]]
 name = "tell-core"
 version = "0.2.2"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "tempfile"
