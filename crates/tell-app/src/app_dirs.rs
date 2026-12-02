@@ -1,16 +1,26 @@
 //! この OS での tell のフォルダ。決め方は `tell_core::app_dirs` にある。
 
-use tell_core::app_dirs::{AppDirs, BaseDirs, Platform};
+use std::path::PathBuf;
+
+use tell_core::app_dirs::{AppDirs, BaseDirs, Platform, electron_config_dir};
 
 /// この OS での tell のフォルダ。ホームフォルダが分からないときは `None`。
 pub fn resolve() -> Option<AppDirs> {
+    Some(AppDirs::resolve(Platform::current(), &base_dirs()?))
+}
+
+/// Electron 版の設定フォルダ（`config.json` がある場所）。ホームフォルダが分からないときは `None`。
+pub fn electron_dir() -> Option<PathBuf> {
+    Some(electron_config_dir(&base_dirs()?))
+}
+
+fn base_dirs() -> Option<BaseDirs> {
     let base = directories::BaseDirs::new()?;
-    let base = BaseDirs {
+    Some(BaseDirs {
         home: base.home_dir().to_path_buf(),
         config: base.config_dir().to_path_buf(),
         data_local: base.data_local_dir().to_path_buf(),
-    };
-    Some(AppDirs::resolve(Platform::current(), &base))
+    })
 }
 
 #[cfg(test)]

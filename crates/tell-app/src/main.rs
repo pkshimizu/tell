@@ -9,8 +9,22 @@
 mod app_dirs;
 mod avatar;
 mod background;
+// 通信・保存・ログ（#216）。画面とのつなぎ込み（#218・#220）までは、使っていない関数がある
+#[allow(dead_code)]
+mod credentials;
+#[allow(dead_code)]
+mod github_client;
+mod logging;
+#[allow(dead_code)]
+mod migration;
+#[allow(dead_code)]
+mod settings_store;
 mod store;
 mod system;
+#[cfg(test)]
+mod test_logs;
+#[cfg(test)]
+mod test_server;
 mod theme;
 #[cfg(test)]
 mod ui_rules;
@@ -41,9 +55,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let dirs = app_dirs::resolve();
-    if dirs.is_none() {
-        eprintln!("ホームフォルダが分からないため、設定フォルダを決められません");
-    }
+    // ログは main の終わりまで書けるよう、guard を持っておく
+    let _log_guard = dirs.as_ref().and_then(|dirs| {
+        logging::init(&dirs.logs)
+            .inspect_err(|error| eprintln!("ログを始められません: {error}"))
+            .ok()
+    });
+    // 取り込んだ設定を画面に渡すのは #218・#220 で行う
+    let _startup = match (&dirs, app_dirs::electron_dir()) {
+        (Some(dirs), Some(electron_dir)) => {
+            tracing::info!("設定フォルダ: {}", dirs.config.display());
+            tracing::info!("ログフォルダ: {}", dirs.logs.display());
+            Some(migration::load_settings(
+                &dirs.config,
+                &electron_dir,
+                &credentials::KeyringStore,
+            ))
+        }
+        _ => {
+            eprintln!("ホームフォルダが分からないため、設定フォルダを決められません");
+            None
+        }
+    };
 
     let ui = AppWindow::new()?;
     let app = ui.global::<AppState>();

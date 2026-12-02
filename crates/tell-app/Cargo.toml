@@ -21,13 +21,23 @@ directories.workspace = true
 serde_json.workspace = true
 # 通信などの時間のかかる処理を、画面のスレッドとは別のスレッドで動かす
 tokio.workspace = true
-# アバターの取得（GitHub の API クライアントは #216 で足す）
+# GitHub の API クライアント（#216）とアバターの取得
 reqwest.workspace = true
+futures-util.workspace = true
 image.workspace = true
 # 外部リンクを既定のブラウザで開く
 open.workspace = true
 # クリップボードへのコピー
 arboard.workspace = true
+# 資格情報の保存・ログ（#216）
+keyring.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

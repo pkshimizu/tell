@@ -22,11 +22,22 @@ winresource = "0.1"
 serde = { version = "1", features = ["derive"] }
 # preserve_order: GraphQL の応答のキー（repo_0, repo_1, ...）を応答の順のまま回すため
 serde_json = { version = "1", features = ["preserve_order"] }
+# GitHub の API との通信（#216）。TLS は rustls。応答の JSON は tell-core で読むので json は入れない
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# 資格情報の保存（#216）。v1 で macOS は Keychain、Windows は資格情報マネージャーを使う
+keyring = "4"
+# ログ（#216）
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry", "ansi"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# 画面の骨組み（#217）
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 open = "5"
 arboard = { version = "3", default-features = false }
+tempfile = "3"
 
 [workspace.lints.rust]
 # forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない
