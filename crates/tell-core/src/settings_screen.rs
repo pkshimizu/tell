@@ -33,6 +33,9 @@ pub enum SettingsNotice {
     GitHub(GitHubError),
     /// 資格情報の保存場所を使えなかった
     CredentialFailed { detail: String },
+    /// 設定を保存できなかった（次の起動で残らない）。`detail` は失敗の説明。保存が止まっていて
+    /// 保存しなかったときは空
+    SettingsNotSaved { detail: String },
 }
 
 impl SettingsNotice {
@@ -457,6 +460,7 @@ mod tests {
         assert!(!SettingsNotice::AccountAlreadyRegistered { login: "a".into() }.is_success());
         assert!(!SettingsNotice::GitHub(GitHubError::Unauthorized).is_success());
         assert!(!SettingsNotice::CredentialFailed { detail: "x".into() }.is_success());
+        assert!(!SettingsNotice::SettingsNotSaved { detail: "x".into() }.is_success());
     }
 
     #[test]

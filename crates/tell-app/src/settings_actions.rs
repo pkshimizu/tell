@@ -9,7 +9,7 @@ use tell_core::settings::{NewAccount, OwnerInfo, Repository};
 use tell_core::settings_screen::SettingsNotice;
 
 use crate::credentials::{CredentialError, CredentialStore, GITHUB_SERVICE, Secret};
-use crate::shared_settings::SharedSettings;
+use crate::shared_settings::{SaveOutcome, SharedSettings};
 
 fn credential_failed(error: &CredentialError) -> SettingsNotice {
     tracing::error!("{error}");
@@ -18,10 +18,24 @@ fn credential_failed(error: &CredentialError) -> SettingsNotice {
     }
 }
 
+/// 保存の結果を確かめる。次の起動で残らない（保存しなかった・失敗した）ならエラーの知らせにする。
+pub fn check_saved(save: &SaveOutcome) -> Result<(), SettingsNotice> {
+    match save {
+        SaveOutcome::Unchanged | SaveOutcome::Saved => Ok(()),
+        SaveOutcome::Skipped => Err(SettingsNotice::SettingsNotSaved {
+            detail: String::new(),
+        }),
+        SaveOutcome::Failed(detail) => Err(SettingsNotice::SettingsNotSaved {
+            detail: detail.clone(),
+        }),
+    }
+}
+
 /// アカウントを登録する。`id` は新しく作った UUID、`account` と `expired_at` は PAT で GitHub の API
 /// から取った値。
 ///
-/// 同じ login のアカウントがあれば登録しない。PAT を置けなければ登録しない。
+/// 同じ login のアカウントがあれば登録しない。PAT を置けなければ登録しない。設定を保存できなければ
+/// （次の起動で消えるので）登録を取り消し、置いた PAT も消す。
 pub fn register_account(
     shared: &SharedSettings,
     credentials: &dyn CredentialStore,
@@ -58,17 +72,29 @@ pub fn register_account(
             )
             .cloned()
     });
-    match added {
+    let result =
+        added
+            .map_err(SettingsNotice::from)
+            .and_then(|added| match check_saved(&added.save) {
+                Ok(()) => Ok(added.value),
+                Err(notice) => {
+                    // 次の起動で消えるアカウントを、今も残さない（取り消しも保存できないことがあるが、
+                    // そのときも前の状態のファイルが残っている）
+                    let _ = shared.try_update(|settings| settings.github.delete_account(id));
+                    Err(notice)
+                }
+            });
+    match result {
         Ok(account) => Ok(SettingsNotice::AccountRegistered {
             login: account.login,
             name: account.name,
         }),
-        Err(error) => {
+        Err(notice) => {
             // 置いた PAT を残さない
             if let Err(error) = credentials.delete(GITHUB_SERVICE, id) {
                 tracing::error!("{error}");
             }
-            Err(error.into())
+            Err(notice)
         }
     }
 }
@@ -93,30 +119,34 @@ pub fn update_token(
     credentials
         .set(GITHUB_SERVICE, account_id, token)
         .map_err(|error| credential_failed(&error))?;
-    let account = shared.try_update(|settings| {
+    let updated = shared.try_update(|settings| {
         settings
             .github
             .update_account_token(account_id, token_login, expired_at)
             .cloned()
     })?;
+    // 保存できなくても、置いた PAT は同じアカウントのものなので残してよい（有効期限だけが古いまま）
+    check_saved(&updated.save)?;
     Ok(SettingsNotice::TokenUpdated {
-        login: account.login,
+        login: updated.value.login,
     })
 }
 
-/// アカウントを、登録したリポジトリと PAT ごと消す。
+/// アカウントを、登録したリポジトリと PAT ごと消す。設定を保存できなければ（次の起動でアカウントが
+/// 戻るので）PAT は消さない。
 pub fn delete_account(
     shared: &SharedSettings,
     credentials: &dyn CredentialStore,
     account_id: &str,
 ) -> Result<SettingsNotice, SettingsNotice> {
-    let account = shared.try_update(|settings| settings.github.delete_account(account_id))?;
+    let deleted = shared.try_update(|settings| settings.github.delete_account(account_id))?;
+    check_saved(&deleted.save)?;
     // PAT を消せなくても、アカウントは消えている（ログに残す）
     if let Err(error) = credentials.delete(GITHUB_SERVICE, account_id) {
         tracing::error!("{error}");
     }
     Ok(SettingsNotice::AccountDeleted {
-        login: account.login,
+        login: deleted.value.login,
     })
 }
 
@@ -127,14 +157,13 @@ pub fn add_repository(
     owner: OwnerInfo,
     repository: Repository,
 ) -> Result<(), SettingsNotice> {
-    shared
-        .try_update(|settings| {
-            settings
-                .github
-                .add_repository(account_id, owner, repository)
-                .map(|_| ())
-        })
-        .map_err(Into::into)
+    let updated = shared.try_update(|settings| {
+        settings
+            .github
+            .add_repository(account_id, owner, repository)
+            .map(|_| ())
+    })?;
+    check_saved(&updated.save)
 }
 
 /// 監視するリポジトリを外す。
@@ -144,13 +173,12 @@ pub fn remove_repository(
     owner_login: &str,
     repository_name: &str,
 ) -> Result<(), SettingsNotice> {
-    shared
-        .try_update(|settings| {
-            settings
-                .github
-                .remove_repository(account_id, owner_login, repository_name)
-        })
-        .map_err(Into::into)
+    let updated = shared.try_update(|settings| {
+        settings
+            .github
+            .remove_repository(account_id, owner_login, repository_name)
+    })?;
+    check_saved(&updated.save)
 }
 
 /// アカウントの PAT を読む。無ければ認証エラーとして扱う（Electron 版の設定を取り込んだときに PAT が
@@ -454,6 +482,156 @@ mod tests {
             Err(SettingsNotice::AccountNotFound {
                 id: "missing".into()
             })
+        );
+    }
+
+    /// 保存が止まっている設定（settings.json がフォルダで読めない）。`settings` はメモリの上の値。
+    fn unsaveable_in(dir: &std::path::Path, settings: Settings) -> Rc<SharedSettings> {
+        std::fs::create_dir(dir.join("settings.json")).unwrap();
+        let mut store = SettingsStore::new(dir);
+        let _ = store.load();
+        assert!(!store.can_save());
+        SharedSettings::new(settings, Some(store))
+    }
+
+    /// 書き込みに失敗する設定（設定フォルダの場所がファイル）。
+    fn failing_in(dir: &std::path::Path) -> Rc<SharedSettings> {
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, "x").unwrap();
+        SharedSettings::new(Settings::default(), Some(SettingsStore::new(&blocker)))
+    }
+
+    fn settings_with_alice() -> Settings {
+        let mut settings = Settings::default();
+        settings
+            .github
+            .add_account(
+                "id-alice",
+                NewAccount {
+                    login: "alice".into(),
+                    name: None,
+                    html_url: "https://github.com/alice".into(),
+                    avatar_url: None,
+                    expired_at: None,
+                },
+            )
+            .unwrap();
+        settings
+    }
+
+    #[test]
+    fn check_saved_rejects_changes_that_will_be_lost() {
+        assert_eq!(check_saved(&SaveOutcome::Saved), Ok(()));
+        assert_eq!(check_saved(&SaveOutcome::Unchanged), Ok(()));
+        assert_eq!(
+            check_saved(&SaveOutcome::Skipped),
+            Err(SettingsNotice::SettingsNotSaved {
+                detail: String::new()
+            })
+        );
+        assert_eq!(
+            check_saved(&SaveOutcome::Failed("disk full".into())),
+            Err(SettingsNotice::SettingsNotSaved {
+                detail: "disk full".into()
+            })
+        );
+    }
+
+    #[test]
+    fn does_not_register_when_saving_is_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = MemoryStore::default();
+        let shared = unsaveable_in(dir.path(), Settings::default());
+        let error = register_account(
+            &shared,
+            &credentials,
+            "id-alice",
+            &token("ghp_alice"),
+            api_account("alice"),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            SettingsNotice::SettingsNotSaved {
+                detail: String::new()
+            }
+        );
+        // 次の起動で消えるアカウントは今も残さず、PAT だけが残ることもない
+        assert!(shared.get().github.accounts.is_empty());
+        assert_eq!(stored(&credentials, "id-alice"), None);
+    }
+
+    #[test]
+    fn does_not_register_when_saving_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = MemoryStore::default();
+        let shared = failing_in(dir.path());
+        let error = register_account(
+            &shared,
+            &credentials,
+            "id-alice",
+            &token("ghp_alice"),
+            api_account("alice"),
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(&error, SettingsNotice::SettingsNotSaved { detail } if !detail.is_empty()),
+            "{error:?}"
+        );
+        assert!(shared.get().github.accounts.is_empty());
+        assert_eq!(stored(&credentials, "id-alice"), None);
+    }
+
+    #[test]
+    fn keeps_the_token_when_the_deletion_cannot_be_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = MemoryStore::default();
+        credentials
+            .set(GITHUB_SERVICE, "id-alice", &token("ghp_alice"))
+            .unwrap();
+        let shared = unsaveable_in(dir.path(), settings_with_alice());
+        let error = delete_account(&shared, &credentials, "id-alice").unwrap_err();
+        assert_eq!(
+            error,
+            SettingsNotice::SettingsNotSaved {
+                detail: String::new()
+            }
+        );
+        // 次の起動でアカウントが戻るので、PAT は残す
+        assert_eq!(
+            stored(&credentials, "id-alice").as_deref(),
+            Some("ghp_alice")
+        );
+    }
+
+    #[test]
+    fn reports_unsaved_token_and_repository_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = MemoryStore::default();
+        let shared = unsaveable_in(dir.path(), settings_with_alice());
+        let not_saved = Err(SettingsNotice::SettingsNotSaved {
+            detail: String::new(),
+        });
+        assert_eq!(
+            update_token(
+                &shared,
+                &credentials,
+                "id-alice",
+                &token("ghp_new"),
+                "alice",
+                Some("2027-01-01T00:00:00.000Z".into()),
+            ),
+            not_saved
+        );
+        assert_eq!(
+            add_repository(&shared, "id-alice", org(), app()),
+            not_saved.clone().map(|_: SettingsNotice| ())
+        );
+        assert_eq!(
+            remove_repository(&shared, "id-alice", "org", "app"),
+            not_saved.map(|_: SettingsNotice| ())
         );
     }
 

@@ -15,7 +15,7 @@ use chrono::{Local, TimeZone};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use tell_core::github::{self, GitHubError};
 use tell_core::pull_request_list::Timestamp;
-use tell_core::settings::{Account, ReloadInterval, Settings};
+use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
 use tell_core::settings_screen::{
     PickerStatus, PickerToggle, RepositoryPicker, RepositorySource, SettingsNotice,
     format_expiration, normalize_token, other_error_detail,
@@ -55,6 +55,66 @@ struct ScreenState {
     registering: bool,
     /// ダイアログの操作（PAT の更新）を GitHub で確かめている
     dialog_processing: bool,
+}
+
+/// 画面の状態の移り変わり（Slint に依存しないので、ここでテストする）。
+impl ScreenState {
+    fn open_dialog(&mut self, kind: DialogKind, account_id: String) {
+        self.dialog = Some(OpenDialog { kind, account_id });
+        self.dialog_processing = false;
+        self.picker = None;
+    }
+
+    fn close_dialog(&mut self) {
+        self.dialog = None;
+        self.picker = None;
+        self.dialog_processing = false;
+    }
+
+    /// 開いているダイアログのアカウント。種類が違えば `None`。
+    fn dialog_account(&self, kind: DialogKind) -> Option<&str> {
+        self.dialog
+            .as_ref()
+            .filter(|dialog| dialog.kind == kind)
+            .map(|dialog| dialog.account_id.as_str())
+    }
+
+    /// リポジトリの選択ダイアログの状態を入れ替え、今回の番号を返す。
+    fn open_picker(&mut self, picker: RepositoryPicker) -> u64 {
+        self.picker = Some(picker);
+        self.picker_generation += 1;
+        self.picker_generation
+    }
+
+    /// `generation` の番号で問い合わせた結果が、今の選択ダイアログのものか（開き直す前の結果は捨てる）。
+    fn is_current_picker(&self, generation: u64) -> bool {
+        self.picker_generation == generation
+    }
+
+    /// 開いているダイアログのアカウントが設定から消えていたら閉じる。閉じたら `true`。
+    fn close_if_account_gone(&mut self, github: &GithubSettings) -> bool {
+        let gone = self
+            .dialog
+            .as_ref()
+            .is_some_and(|dialog| github.find_account(&dialog.account_id).is_none());
+        if gone {
+            self.close_dialog();
+        }
+        gone
+    }
+
+    /// `account_id` の PAT の更新が終わった。そのダイアログが開いたままなら処理中を戻し、成功したときだけ
+    /// 閉じる（失敗したら、入れ直せるように開いたまま）。閉じたら `true`。
+    fn finish_update_token(&mut self, account_id: &str, succeeded: bool) -> bool {
+        if self.dialog_account(DialogKind::UpdateToken) != Some(account_id) {
+            return false;
+        }
+        self.dialog_processing = false;
+        if succeeded {
+            self.close_dialog();
+        }
+        succeeded
+    }
 }
 
 /// 設定の画面の、Rust の側。
@@ -165,8 +225,12 @@ impl SettingsScreen {
         else {
             return;
         };
-        self.shared
+        let updated = self
+            .shared
             .update(|settings| settings.pull_requests.reload_interval = interval);
+        if let Err(notice) = settings_actions::check_saved(&updated.save) {
+            self.notify(&notice);
+        }
     }
 
     fn register_account(&self, input: &str) {
@@ -230,15 +294,9 @@ impl SettingsScreen {
             });
             return;
         };
-        {
-            let mut state = self.state.borrow_mut();
-            state.dialog = Some(OpenDialog {
-                kind,
-                account_id: account.id.clone(),
-            });
-            state.dialog_processing = false;
-            state.picker = None;
-        }
+        self.state
+            .borrow_mut()
+            .open_dialog(kind, account.id.clone());
         if let Some(ui) = self.ui.upgrade() {
             let state = ui.global::<SettingsState>();
             state.set_dialog_login(account.login.clone().into());
@@ -251,23 +309,13 @@ impl SettingsScreen {
     }
 
     fn close_dialog(&self) {
-        {
-            let mut state = self.state.borrow_mut();
-            state.dialog = None;
-            state.picker = None;
-            state.dialog_processing = false;
-        }
+        self.state.borrow_mut().close_dialog();
         self.sync_dialog();
     }
 
     /// 開いているダイアログのアカウント。種類が違えば `None`。
     fn dialog_account(&self, kind: DialogKind) -> Option<String> {
-        self.state
-            .borrow()
-            .dialog
-            .as_ref()
-            .filter(|dialog| dialog.kind == kind)
-            .map(|dialog| dialog.account_id.clone())
+        self.state.borrow().dialog_account(kind).map(str::to_owned)
     }
 
     fn update_token(&self, input: &str) {
@@ -307,23 +355,13 @@ impl SettingsScreen {
                 fetched.expired_at,
             )
         });
-        let still_open =
-            self.dialog_account(DialogKind::UpdateToken).as_deref() == Some(account_id);
-        if still_open {
-            self.state.borrow_mut().dialog_processing = false;
-        }
+        self.state
+            .borrow_mut()
+            .finish_update_token(account_id, result.is_ok());
         match result {
-            Ok(notice) => {
-                self.notify(&notice);
-                if still_open {
-                    self.close_dialog();
-                }
-            }
-            Err(notice) => {
-                self.notify(&notice);
-                self.sync_dialog();
-            }
+            Ok(notice) | Err(notice) => self.notify(&notice),
         }
+        self.sync_dialog();
     }
 
     fn delete_account(&self) {
@@ -344,12 +382,7 @@ impl SettingsScreen {
     fn open_picker(&self, account: &Account) {
         let picker = RepositoryPicker::open(account);
         let request = picker.owners_request();
-        let generation = {
-            let mut state = self.state.borrow_mut();
-            state.picker = Some(picker);
-            state.picker_generation += 1;
-            state.picker_generation
-        };
+        let generation = self.state.borrow_mut().open_picker(picker);
         self.sync_picker();
         let Some(client) = self.client.clone() else {
             self.notify(&client_unavailable());
@@ -376,7 +409,7 @@ impl SettingsScreen {
         request: u64,
         result: Result<Vec<github::Owner>, GitHubError>,
     ) {
-        if self.state.borrow().picker_generation != generation {
+        if !self.state.borrow().is_current_picker(generation) {
             return;
         }
         match result {
@@ -449,7 +482,7 @@ impl SettingsScreen {
         request: u64,
         result: Result<Vec<github::Repository>, Option<GitHubError>>,
     ) {
-        if self.state.borrow().picker_generation != generation {
+        if !self.state.borrow().is_current_picker(generation) {
             return;
         }
         let error = result.as_ref().err().cloned().flatten();
@@ -520,14 +553,12 @@ impl SettingsScreen {
             local_utc_offset,
         ))));
         // 開いているダイアログのアカウントが消えたら閉じる
-        let account_gone = self
+        let closed = self
             .state
-            .borrow()
-            .dialog
-            .as_ref()
-            .is_some_and(|dialog| settings.github.find_account(&dialog.account_id).is_none());
-        if account_gone {
-            self.close_dialog();
+            .borrow_mut()
+            .close_if_account_gone(&settings.github);
+        if closed {
+            self.sync_dialog();
         } else {
             self.sync_picker();
         }
@@ -704,6 +735,9 @@ fn toast_of(
         SettingsNotice::CredentialFailed { detail } => {
             (ToastKind::CredentialFailed, detail.clone(), none())
         }
+        SettingsNotice::SettingsNotSaved { detail } => {
+            (ToastKind::SettingsNotSaved, detail.clone(), none())
+        }
         SettingsNotice::GitHub(error) => match error {
             GitHubError::Unauthorized => (ToastKind::GithubUnauthorized, none(), none()),
             GitHubError::RateLimited { reset_at } => (
@@ -773,6 +807,117 @@ mod tests {
 
     fn no_time(_: i64) -> Option<String> {
         None
+    }
+
+    fn github_with(ids: &[&str]) -> GithubSettings {
+        let mut github = GithubSettings::default();
+        for id in ids {
+            github
+                .add_account(
+                    *id,
+                    NewAccount {
+                        login: format!("login-{id}"),
+                        name: None,
+                        html_url: format!("https://github.com/login-{id}"),
+                        avatar_url: None,
+                        expired_at: None,
+                    },
+                )
+                .unwrap();
+        }
+        github
+    }
+
+    fn picker_of(github: &GithubSettings, id: &str) -> RepositoryPicker {
+        RepositoryPicker::open(github.find_account(id).unwrap())
+    }
+
+    #[test]
+    fn reopening_the_picker_discards_earlier_results() {
+        let github = github_with(&["a"]);
+        let mut state = ScreenState::default();
+        state.open_dialog(DialogKind::Repositories, "a".into());
+        let first = state.open_picker(picker_of(&github, "a"));
+        assert!(state.is_current_picker(first));
+
+        // 閉じて開き直すと、前に開いたときの結果は今のものではない
+        state.close_dialog();
+        state.open_dialog(DialogKind::Repositories, "a".into());
+        let second = state.open_picker(picker_of(&github, "a"));
+        assert_ne!(first, second);
+        assert!(!state.is_current_picker(first));
+        assert!(state.is_current_picker(second));
+    }
+
+    #[test]
+    fn closes_the_dialog_when_its_account_is_gone() {
+        let mut state = ScreenState::default();
+        state.open_dialog(DialogKind::Repositories, "a".into());
+        state.open_picker(picker_of(&github_with(&["a"]), "a"));
+
+        // アカウントが残っていれば閉じない
+        assert!(!state.close_if_account_gone(&github_with(&["a", "b"])));
+        assert!(state.dialog.is_some());
+        assert!(state.picker.is_some());
+
+        // 消えたら閉じ、選択ダイアログの状態も捨てる
+        assert!(state.close_if_account_gone(&github_with(&["b"])));
+        assert_eq!(state.dialog, None);
+        assert!(state.picker.is_none());
+
+        // ダイアログが無ければ何もしない
+        assert!(!state.close_if_account_gone(&github_with(&[])));
+    }
+
+    #[test]
+    fn token_update_closes_the_dialog_only_on_success() {
+        let mut state = ScreenState::default();
+        state.open_dialog(DialogKind::UpdateToken, "a".into());
+        state.dialog_processing = true;
+
+        // 失敗したら開いたまま、処理中を戻す（入れ直せる）
+        assert!(!state.finish_update_token("a", false));
+        assert_eq!(state.dialog_account(DialogKind::UpdateToken), Some("a"));
+        assert!(!state.dialog_processing);
+
+        // 成功したら閉じる
+        state.dialog_processing = true;
+        assert!(state.finish_update_token("a", true));
+        assert_eq!(state.dialog, None);
+        assert!(!state.dialog_processing);
+    }
+
+    #[test]
+    fn token_update_for_another_dialog_leaves_it_alone() {
+        let mut state = ScreenState::default();
+        // 確かめている間に、別のアカウントのダイアログを開き直した
+        state.open_dialog(DialogKind::UpdateToken, "b".into());
+        state.dialog_processing = true;
+        assert!(!state.finish_update_token("a", true));
+        assert_eq!(state.dialog_account(DialogKind::UpdateToken), Some("b"));
+        assert!(state.dialog_processing);
+
+        // 種類の違うダイアログも閉じない
+        state.open_dialog(DialogKind::DeleteAccount, "a".into());
+        assert!(!state.finish_update_token("a", true));
+        assert_eq!(state.dialog_account(DialogKind::DeleteAccount), Some("a"));
+    }
+
+    #[test]
+    fn settings_not_saved_toast() {
+        assert_eq!(
+            toast_of(
+                &SettingsNotice::SettingsNotSaved {
+                    detail: "disk full".into()
+                },
+                no_time
+            ),
+            (
+                ToastKind::SettingsNotSaved,
+                "disk full".into(),
+                String::new()
+            )
+        );
     }
 
     #[test]

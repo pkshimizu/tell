@@ -42,6 +42,7 @@ export enum ToastKind {
     github-server,
     github-failed,
     credential-failed,
+    settings-not-saved,
 }
 
 export global ToastState {
@@ -120,6 +121,12 @@ export global Messages {
         }
         if kind == ToastKind.credential-failed {
             return @tr("Failed to access the credential store: {}", value);
+        }
+        if kind == ToastKind.settings-not-saved {
+            if value == "" {
+                return @tr("Settings could not be saved, so this change will be lost when tell restarts.");
+            }
+            return @tr("Failed to save settings: {}", value);
         }
         return @tr("Failed to open the link: {}", value);
     }

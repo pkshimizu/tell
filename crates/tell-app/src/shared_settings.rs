@@ -9,7 +9,8 @@
 //! - 値が変わったときだけ保存し、[`SharedSettings::subscribe`] で登録した処理に知らせる
 //! - [`SettingsStore::can_save`] が偽のとき（読めなかったファイルを守っているとき）や、設定フォルダが
 //!   分からないときは保存しない（値はメモリの上では変わる）
-//! - 保存の失敗はログに残す（画面の操作は続ける）
+//! - 保存の失敗はログに残し、保存の結果（[`SaveOutcome`]）を呼び出し側に返す。次の起動で残らない
+//!   変更（保存しなかった・失敗した）をどう知らせるかは、呼び出し側が決める
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,6 +20,28 @@ use tell_core::settings::Settings;
 use crate::settings_store::SettingsStore;
 
 type Listener = Rc<dyn Fn(&Settings)>;
+
+/// 変更を保存した結果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveOutcome {
+    /// 値が変わらなかったので、保存しなくてよかった
+    Unchanged,
+    /// 保存した
+    Saved,
+    /// 保存しなかった（保存が止まっている、または設定フォルダが分からない）。値はメモリの上では変わる
+    Skipped,
+    /// 保存に失敗した（説明つき）。値はメモリの上では変わる
+    Failed(String),
+}
+
+/// [`SharedSettings::update`] / [`SharedSettings::try_update`] の結果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Updated<R> {
+    /// 変える処理が返した値
+    pub value: R,
+    /// 保存の結果
+    pub save: SaveOutcome,
+}
 
 /// 共有の設定。画面のスレッドだけで使う。
 pub struct SharedSettings {
@@ -56,9 +79,9 @@ impl SharedSettings {
     }
 
     /// 値を変えて保存する。変わったら、登録した処理に知らせる。
-    pub fn update<R>(&self, change: impl FnOnce(&mut Settings) -> R) -> R {
+    pub fn update<R>(&self, change: impl FnOnce(&mut Settings) -> R) -> Updated<R> {
         match self.try_update(|settings| Ok::<R, std::convert::Infallible>(change(settings))) {
-            Ok(result) => result,
+            Ok(updated) => updated,
             Err(never) => match never {},
         }
     }
@@ -67,20 +90,23 @@ impl SharedSettings {
     pub fn try_update<R, E>(
         &self,
         change: impl FnOnce(&mut Settings) -> Result<R, E>,
-    ) -> Result<R, E> {
+    ) -> Result<Updated<R>, E> {
         let mut next = self.get();
-        let result = change(&mut next)?;
+        let value = change(&mut next)?;
         if *self.settings.borrow() == next {
-            return Ok(result);
+            return Ok(Updated {
+                value,
+                save: SaveOutcome::Unchanged,
+            });
         }
-        self.save(&next);
+        let save = self.save(&next);
         *self.settings.borrow_mut() = next.clone();
         // 知らせる処理の中で、さらに update を呼んでもよいように、借用を外してから呼ぶ
         let listeners = self.listeners.borrow().clone();
         for listener in listeners {
             listener(&next);
         }
-        Ok(result)
+        Ok(Updated { value, save })
     }
 
     /// 値が変わったときに呼ぶ処理を登録する。
@@ -88,19 +114,24 @@ impl SharedSettings {
         self.listeners.borrow_mut().push(Rc::new(listener));
     }
 
-    fn save(&self, settings: &Settings) {
+    fn save(&self, settings: &Settings) -> SaveOutcome {
         let Some(store) = &self.store else {
-            return;
+            tracing::debug!("Skipped saving settings (no settings folder)");
+            return SaveOutcome::Skipped;
         };
         if !store.can_save() {
             tracing::debug!("Skipped saving settings (saving is disabled)");
-            return;
+            return SaveOutcome::Skipped;
         }
-        if let Err(error) = store.save(settings) {
-            tracing::error!(
-                "Failed to save settings to {}: {error}",
-                store.path().display()
-            );
+        match store.save(settings) {
+            Ok(()) => SaveOutcome::Saved,
+            Err(error) => {
+                tracing::error!(
+                    "Failed to save settings to {}: {error}",
+                    store.path().display()
+                );
+                SaveOutcome::Failed(error.to_string())
+            }
         }
     }
 }
@@ -131,8 +162,29 @@ mod tests {
     fn saves_each_change() {
         let dir = tempfile::tempdir().unwrap();
         let shared = shared_in(dir.path());
-        shared.update(|settings| settings.theme = ThemeMode::Dark);
+        let updated = shared.update(|settings| settings.theme = ThemeMode::Dark);
+        assert_eq!(updated.save, SaveOutcome::Saved);
         assert_eq!(saved(dir.path()).theme, ThemeMode::Dark);
+        assert_eq!(shared.get().theme, ThemeMode::Dark);
+        // 同じ値なら保存しない（残っているので成功と同じ扱い）
+        let unchanged = shared.update(|settings| settings.theme = ThemeMode::Dark);
+        assert_eq!(unchanged.save, SaveOutcome::Unchanged);
+    }
+
+    #[test]
+    fn reports_a_failed_save() {
+        let dir = tempfile::tempdir().unwrap();
+        // 設定フォルダの場所にファイルがあると、フォルダを作れず保存に失敗する
+        let blocker = dir.path().join("not-a-folder");
+        fs::write(&blocker, "x").unwrap();
+        let shared = SharedSettings::new(Settings::default(), Some(SettingsStore::new(&blocker)));
+        let updated = shared.update(|settings| settings.theme = ThemeMode::Dark);
+        assert!(
+            matches!(updated.save, SaveOutcome::Failed(_)),
+            "{:?}",
+            updated.save
+        );
+        // メモリの上では変わる
         assert_eq!(shared.get().theme, ThemeMode::Dark);
     }
 
@@ -213,7 +265,8 @@ mod tests {
         // settings.json がフォルダだと読めず、保存が止まる
         fs::create_dir(dir.path().join(SETTINGS_FILE)).unwrap();
         let shared = shared_in(dir.path());
-        shared.update(|settings| settings.theme = ThemeMode::Dark);
+        let updated = shared.update(|settings| settings.theme = ThemeMode::Dark);
+        assert_eq!(updated.save, SaveOutcome::Skipped);
         // メモリの上では変わるが、元のファイル（ここではフォルダ）は触らない
         assert_eq!(shared.get().theme, ThemeMode::Dark);
         assert!(dir.path().join(SETTINGS_FILE).is_dir());
@@ -222,7 +275,8 @@ mod tests {
     #[test]
     fn works_without_a_store() {
         let shared = SharedSettings::new(Settings::default(), None);
-        shared.update(|settings| settings.theme = ThemeMode::Light);
+        let updated = shared.update(|settings| settings.theme = ThemeMode::Light);
+        assert_eq!(updated.save, SaveOutcome::Skipped);
         assert_eq!(shared.read(|settings| settings.theme), ThemeMode::Light);
     }
 }
