@@ -79,6 +79,7 @@ $PackArgs = @(
   '--packTitle', $AppName,
   '--mainExe', "$AppName.exe",
   '--icon', (Join-Path $RepoRoot 'build/icon.ico'),
+  '--runtime', 'win-x64',
   '--channel', $Channel,
   '--outputDir', $OutputDir
 )
@@ -98,19 +99,27 @@ if ($env:WINDOWS_PFX_PATH) {
 Write-Host '==> vpk pack'
 Invoke-Checked $Vpk $PackArgs
 
+Write-Host '==> できたもの'
+Get-ChildItem $OutputDir | Format-Table Name, Length
+
 # 期待する成果物がそろっているかを確かめる（無ければ失敗させる）。
-$Expected = @(
-  "$PackId-$Channel-Setup.exe",
-  "$PackId-$Channel-Portable.zip",
-  "$PackId-$Version-$Channel-full.nupkg",
-  "releases.$Channel.json"
-)
-foreach ($Name in $Expected) {
-  $Path = Join-Path $OutputDir $Name
+# ファイル名は vpk が決めるので、vpk が書く assets.{channel}.json から読む。
+$AssetsPath = Join-Path $OutputDir "assets.$Channel.json"
+foreach ($Path in @($AssetsPath, (Join-Path $OutputDir "releases.$Channel.json"))) {
   if (-not (Test-Path -PathType Leaf $Path)) {
     throw "$Path ができていません"
   }
 }
-
-Write-Host '==> できたもの'
-Get-ChildItem $OutputDir | Format-Table Name, Length
+$Assets = Get-Content -Raw -Encoding utf8 $AssetsPath | ConvertFrom-Json
+foreach ($Type in @('Installer', 'Portable', 'Full')) {
+  $Asset = @($Assets | Where-Object { $_.Type -eq $Type })
+  if ($Asset.Count -eq 0) {
+    throw "assets.$Channel.json に $Type がありません"
+  }
+  foreach ($Item in $Asset) {
+    $Path = Join-Path $OutputDir $Item.RelativeFileName
+    if (-not (Test-Path -PathType Leaf $Path)) {
+      throw "$Path ができていません"
+    }
+  }
+}
