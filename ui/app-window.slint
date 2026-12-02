@@ -1,16 +1,219 @@
 // アプリのウィンドウ。build.rs がこのファイルを Rust のコードにする。
+// 左のサイドバーで画面を切り替え、macOS ではメニュー（About / Quit / Edit）をシステムのメニューバーに出す。
+import { Theme, ThemeMode } from "theme.slint";
+import { AppState, Screen, ToastState, ToastKind, Messages } from "app-state.slint";
+import { TSideBar, TSideBarItem } from "components/side-bar.slint";
+import { IconKind } from "components/icon.slint";
+import { TDialog, TToast } from "components/feedback.slint";
+import { TText, TextTone } from "components/text.slint";
+import { TButton, ButtonVariant } from "components/button.slint";
+import { TAboutSlint } from "components/about.slint";
+import { Actions, EditCommand, EditAction } from "components/actions.slint";
+import { AvatarImages } from "components/avatar.slint";
 import { HomeScreen } from "screens/home-screen.slint";
-import { Theme } from "theme.slint";
+import { SettingsScreen } from "screens/settings-screen.slint";
+import { DebugScreen } from "screens/debug-screen.slint";
 
-export { Theme }
+export { Theme, ThemeMode, AppState, Screen, ToastState, ToastKind, Actions, AvatarImages }
 
 export component AppWindow inherits Window {
     title: "tell";
     icon: @image-url("../assets/icon.png");
-    // Electron 版の既定の大きさ（src/main/index.ts）に合わせる
-    preferred-width: 900px;
+    // Electron 版と同じ最小の大きさ（src/main/index.ts）
+    min-width: 900px;
+    min-height: 780px;
+    preferred-width: 1024px;
     preferred-height: 780px;
     background: Theme.background;
+    default-font-size: Theme.font-size;
 
-    HomeScreen { }
+    if AppState.show-menu-bar: MenuBar {
+        Menu {
+            title: "tell";
+            MenuItem {
+                title: @tr("About tell");
+                role: MenuItemRole.about;
+                activated => {
+                    about-dialog.show();
+                }
+            }
+
+            MenuSeparator { }
+
+            MenuItem {
+                title: @tr("Quit");
+                // macOS では役割（role）が quit の項目に Cmd+Q が付く
+                role: MenuItemRole.quit;
+                activated => {
+                    AppState.quit();
+                }
+            }
+        }
+
+        Menu {
+            title: @tr("Edit");
+            MenuItem {
+                title: @tr("Undo");
+                shortcut: @keys(Control + Z);
+                activated => {
+                    EditCommand.send(EditAction.undo);
+                }
+            }
+
+            MenuItem {
+                title: @tr("Redo");
+                shortcut: @keys(Control + Shift + Z);
+                activated => {
+                    EditCommand.send(EditAction.redo);
+                }
+            }
+
+            MenuSeparator { }
+
+            MenuItem {
+                title: @tr("Cut");
+                shortcut: @keys(Control + X);
+                activated => {
+                    EditCommand.send(EditAction.cut);
+                }
+            }
+
+            MenuItem {
+                title: @tr("Copy");
+                shortcut: @keys(Control + C);
+                activated => {
+                    EditCommand.send(EditAction.copy);
+                }
+            }
+
+            MenuItem {
+                title: @tr("Paste");
+                shortcut: @keys(Control + V);
+                activated => {
+                    EditCommand.send(EditAction.paste);
+                }
+            }
+
+            MenuItem {
+                title: @tr("Select All");
+                shortcut: @keys(Control + A);
+                activated => {
+                    EditCommand.send(EditAction.select-all);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        TSideBar {
+            version-text: "v\{AppState.version}";
+            update-text: AppState.update-ready ? @tr("Update") : "";
+            update-clicked => {
+                AppState.navigate(Screen.settings);
+            }
+
+            TSideBarItem {
+                icon: IconKind.home;
+                tooltip: @tr("Home");
+                selected: AppState.screen == Screen.home;
+                clicked => {
+                    AppState.navigate(Screen.home);
+                }
+            }
+
+            TSideBarItem {
+                icon: IconKind.settings;
+                tooltip: @tr("Settings");
+                selected: AppState.screen == Screen.settings;
+                clicked => {
+                    AppState.navigate(Screen.settings);
+                }
+            }
+
+            if AppState.debug-enabled: TSideBarItem {
+                icon: IconKind.bug;
+                tooltip: "Debug";
+                selected: AppState.screen == Screen.debug;
+                clicked => {
+                    AppState.navigate(Screen.debug);
+                }
+            }
+        }
+
+        // 画面。どれも作っておき visible で切り替える（切り替えても入力やスクロールの位置を保つ）
+        Rectangle {
+            horizontal-stretch: 1;
+            HomeScreen {
+                width: parent.width;
+                height: parent.height;
+                visible: AppState.screen == Screen.home;
+            }
+
+            SettingsScreen {
+                width: parent.width;
+                height: parent.height;
+                visible: AppState.screen == Screen.settings;
+                theme-mode: AppState.theme-mode;
+                select-theme(mode) => {
+                    AppState.select-theme(mode);
+                }
+            }
+
+            if AppState.debug-enabled: DebugScreen {
+                width: parent.width;
+                height: parent.height;
+                visible: AppState.screen == Screen.debug;
+                theme-mode: AppState.theme-mode;
+                window-width: root.width;
+                window-height: root.height;
+                select-theme(mode) => {
+                    AppState.select-theme(mode);
+                }
+            }
+        }
+    }
+
+    TToast {
+        // サイドバーの右、画面の左下（MUI の Snackbar の既定の位置）
+        x: 64px + 24px;
+        y: root.height - self.height - 24px;
+        text: Messages.toast-text(ToastState.kind, ToastState.value);
+        severity: Messages.toast-severity(ToastState.kind);
+        shown: ToastState.shown;
+        serial: ToastState.serial;
+        closed => {
+            ToastState.hide();
+        }
+    }
+
+    about-dialog := TDialog {
+        title: @tr("About tell");
+        overlay-width: root.width;
+        overlay-height: root.height;
+
+        TText {
+            text: @tr("Version {}", AppState.version);
+        }
+
+        TText {
+            text: @tr("Lists open pull requests from your GitHub repositories.");
+            tone: TextTone.secondary;
+            wrap: word-wrap;
+        }
+
+        TAboutSlint {
+            preferred-height: 160px;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            TButton {
+                text: @tr("Close");
+                variant: ButtonVariant.primary;
+                clicked => {
+                    about-dialog.close();
+                }
+            }
+        }
+    }
 }

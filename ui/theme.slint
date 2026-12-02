@@ -1,32 +1,48 @@
 // 色と文字の大きさ。今の MUI のテーマ（src/renderer/theme.ts）の色を移したもの。
-// 部品（components/）はここの値を使い、色を直接書かない。
+// 部品（components/）と画面（screens/）はここの値を使い、色を直接書かない。
 import { Palette } from "std-widgets.slint";
 
+// テーマの選択。tell-core の settings::ThemeMode と同じ並び。
 export enum ThemeMode { light, dark, system }
 
 export global Theme {
-    in-out property <ThemeMode> mode: ThemeMode.system;
-    // System のときのシステムの外観。Rust 側で入れる。
-    in-out property <bool> system-dark: false;
-    out property <bool> dark: mode == ThemeMode.dark || (mode == ThemeMode.system && system-dark);
+    // ダークの配色で描くか。選んだテーマと OS の外観から Rust（tell-core の view_state）が決めて、
+    // set-dark() で入れる。
+    out property <bool> dark: false;
 
     out property <color> background: dark ? #121212 : #fafafa;
     out property <color> paper: dark ? #1e1e1e : #ffffff;
+    // 説明文などを囲む箱（MUI の boxBackground）
+    out property <color> box-background: dark ? #1e1e1e : #e3f2fd;
     out property <color> text: dark ? #ffffff : #000000de;
     out property <color> text-secondary: dark ? #ffffffb3 : #00000099;
+    out property <color> text-disabled: dark ? #ffffff80 : #00000061;
     out property <color> divider: dark ? #ffffff1f : #0000001f;
+    out property <color> hover: dark ? #ffffff14 : #0000000a;
     out property <color> primary: dark ? #90caf9 : #1976d2;
+    // primary の上に載せる文字の色
+    out property <color> on-primary: dark ? #000000 : #ffffff;
     out property <color> success: dark ? #66bb6a : #4caf50;
     out property <color> warning: dark ? #ffa726 : #ff9800;
     out property <color> error: #f44336;
     out property <color> info: dark ? #90caf9 : #2196f3;
+    out property <color> critical: dark ? #ba68c8 : #9c27b0;
+    // モーダルの後ろを暗くする幕
+    out property <color> backdrop: #00000080;
+    out property <color> shadow: #00000066;
+    // ツールチップ（MUI の Tooltip と同じく、テーマに関わらず灰色）
+    out property <color> tooltip-background: #616161e6;
+    out property <color> tooltip-text: #ffffff;
 
     out property <length> font-size: 14px;
     out property <length> caption-size: 12px;
+    out property <length> subtitle-size: 16px;
+    out property <length> title-size: 20px;
+    out property <length> radius: 4px;
 
-    // std-widgets の部品の配色も合わせる。System のときは unknown にして、システムに任せる。
-    public function apply(new-mode: ThemeMode) {
-        mode = new-mode;
-        Palette.color-scheme = new-mode == ThemeMode.light ? ColorScheme.light : new-mode == ThemeMode.dark ? ColorScheme.dark : ColorScheme.unknown;
+    // std-widgets の部品（Button・LineEdit など）の配色も合わせる。
+    public function set-dark(value: bool) {
+        dark = value;
+        Palette.color-scheme = value ? ColorScheme.dark : ColorScheme.light;
     }
 }

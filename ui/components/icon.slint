@@ -1,0 +1,28 @@
+// SVG のアイコン（ui/icons/）。色はテーマの値で付ける。
+import { Theme } from "../theme.slint";
+
+export enum IconKind { home, settings, bug, close, check, copy, refresh, open-in-new, person }
+
+export component TIcon {
+    in property <IconKind> kind;
+    in property <color> color: Theme.text;
+    in property <length> size: 24px;
+
+    width: root.size;
+    height: root.size;
+
+    Image {
+        width: root.size;
+        height: root.size;
+        colorize: root.color;
+        source: root.kind == IconKind.home ? @image-url("../icons/home.svg")
+            : root.kind == IconKind.settings ? @image-url("../icons/settings.svg")
+            : root.kind == IconKind.bug ? @image-url("../icons/bug.svg")
+            : root.kind == IconKind.close ? @image-url("../icons/close.svg")
+            : root.kind == IconKind.check ? @image-url("../icons/check.svg")
+            : root.kind == IconKind.copy ? @image-url("../icons/copy.svg")
+            : root.kind == IconKind.refresh ? @image-url("../icons/refresh.svg")
+            : root.kind == IconKind.open-in-new ? @image-url("../icons/open-in-new.svg")
+            : @image-url("../icons/person.svg");
+    }
+}

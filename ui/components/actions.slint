@@ -1,0 +1,33 @@
+// 部品から Rust に頼む操作（crates/tell-app の system.rs がつなぐ）。
+export global Actions {
+    // 外部のリンクを既定のブラウザで開く（http / https だけ）
+    callback open-url(url: string);
+    // 文字をクリップボードにコピーする
+    callback copy-text(text: string);
+}
+
+export enum EditAction { undo, redo, cut, copy, paste, select-all }
+
+// macOS の Edit メニューの操作を、最後にフォーカスした入力欄へ送る。
+//
+// macOS のメニューにショートカットを付けると、キーは入力欄より先にメニューへ行くため、メニューから
+// 入力欄の undo() などを呼び直す。PopupWindow（モーダル）の中の要素へは外から関数を呼べないので、
+// 入力欄は自分の名前が target のときだけ、serial の変化を見て操作を行う。
+export global EditCommand {
+    in-out property <string> target;
+    out property <EditAction> action;
+    out property <int> serial;
+    // 入力欄に名前を振るための番号
+    property <int> next-id;
+
+    public function send(new-action: EditAction) {
+        action = new-action;
+        serial += 1;
+    }
+
+    // 入力欄が自分の名前を決めるときに呼ぶ
+    public function allocate-name() -> string {
+        next-id += 1;
+        return "edit-\{next-id}";
+    }
+}

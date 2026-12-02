@@ -7,4 +7,5 @@ pub mod app_dirs;
 pub mod electron_config;
 pub mod settings;
 pub mod update;
+pub mod view_state;
 pub mod window_state;

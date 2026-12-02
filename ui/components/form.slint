@@ -1,0 +1,182 @@
+// 入力の部品: 入力欄、セレクト、チェックボックス、ラジオ。
+import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { EditCommand, EditAction } from "actions.slint";
+import { TText, TextTone, TextVariant } from "text.slint";
+
+// 1 行の入力欄。password を true にすると伏せ字になる。
+// macOS の Edit メニュー（EditCommand）の操作は、最後にフォーカスした入力欄に届く。
+export component TTextField {
+    in-out property <string> text;
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    // 入力の下に出す説明。error が true なら赤で出す
+    in property <string> helper-text;
+    in property <bool> error: false;
+    out property <bool> has-focus: edit.has-focus;
+    callback edited(text: string);
+    callback accepted(text: string);
+
+    property <string> edit-name;
+    init => {
+        root.edit-name = EditCommand.allocate-name();
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        if root.label != "": TText {
+            text: root.label;
+            variant: TextVariant.caption;
+            tone: root.error ? TextTone.error : TextTone.secondary;
+        }
+
+        edit := LineEdit {
+            text <=> root.text;
+            enabled: root.enabled;
+            placeholder-text: root.placeholder;
+            input-type: root.password ? InputType.password : InputType.text;
+            edited(value) => {
+                root.edited(value);
+            }
+            accepted(value) => {
+                root.accepted(value);
+            }
+            changed has-focus => {
+                if self.has-focus {
+                    EditCommand.target = root.edit-name;
+                }
+            }
+        }
+
+        if root.helper-text != "": TText {
+            text: root.helper-text;
+            variant: TextVariant.caption;
+            tone: root.error ? TextTone.error : TextTone.secondary;
+        }
+    }
+
+    property <int> edit-serial: EditCommand.serial;
+    changed edit-serial => {
+        if EditCommand.target != root.edit-name {
+            return;
+        }
+        if EditCommand.action == EditAction.undo {
+            edit.undo();
+        }
+        if EditCommand.action == EditAction.redo {
+            edit.redo();
+        }
+        if EditCommand.action == EditAction.cut {
+            edit.cut();
+        }
+        if EditCommand.action == EditAction.copy {
+            edit.copy();
+        }
+        if EditCommand.action == EditAction.paste {
+            edit.paste();
+        }
+        if EditCommand.action == EditAction.select-all {
+            edit.select-all();
+        }
+    }
+
+    public function focus-input() {
+        edit.focus();
+    }
+}
+
+// セレクト（選択肢から 1 つ選ぶ）。
+export component TSelect {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback selected(index: int);
+
+    VerticalLayout {
+        spacing: 4px;
+        if root.label != "": TText {
+            text: root.label;
+            variant: TextVariant.caption;
+            tone: TextTone.secondary;
+        }
+
+        ComboBox {
+            model: root.model;
+            enabled: root.enabled;
+            current-index <=> root.current-index;
+            selected => {
+                root.selected(self.current-index);
+            }
+        }
+    }
+}
+
+export component TCheckBox {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(checked: bool);
+
+    HorizontalLayout {
+        CheckBox {
+            text: root.text;
+            enabled: root.enabled;
+            checked <=> root.checked;
+            toggled => {
+                root.toggled(self.checked);
+            }
+        }
+    }
+}
+
+// ラジオ。選択肢を model で渡す（今の TRadioGroup と同じ形）。
+// 選んだ位置は持たず、selected で知らせる。使う側が current-index を変える（Rust の状態に合わせるため）。
+export component TRadioGroup {
+    in property <[string]> model;
+    in property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(index: int);
+
+    VerticalLayout {
+        spacing: 8px;
+        for item[index] in root.model: Rectangle {
+            property <bool> checked: index == root.current-index;
+            height: 24px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    border-width: 2px;
+                    border-color: !root.enabled ? Theme.text-disabled : checked ? Theme.primary : Theme.text-secondary;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: checked ? (root.enabled ? Theme.primary : Theme.text-disabled) : transparent;
+                    }
+                }
+
+                TText {
+                    text: item;
+                    tone: root.enabled ? TextTone.normal : TextTone.disabled;
+                }
+            }
+
+            TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.selected(index);
+                }
+            }
+        }
+    }
+}

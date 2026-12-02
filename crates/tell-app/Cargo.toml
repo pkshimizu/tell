@@ -15,8 +15,19 @@ path = "src/main.rs"
 
 [dependencies]
 tell-core.workspace = true
-slint.workspace = true
+# ディスプレイの一覧・システムの外観・タイトルバーの外観を winit から読み書きするため
+slint = { workspace = true, features = ["unstable-winit-030"] }
 directories.workspace = true
+serde_json.workspace = true
+# 通信などの時間のかかる処理を、画面のスレッドとは別のスレッドで動かす
+tokio.workspace = true
+# アバターの取得（GitHub の API クライアントは #216 で足す）
+reqwest.workspace = true
+image.workspace = true
+# 外部リンクを既定のブラウザで開く
+open.workspace = true
+# クリップボードへのコピー
+arboard.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true
