@@ -1,0 +1,648 @@
+{
+  "data": {
+    "repo_0": {
+      "name": "example-repo-1",
+      "url": "https://github.com/example-org-1/example-repo-1",
+      "owner": {
+        "login": "example-org-1",
+        "url": "https://github.com/example-org-1",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/1?v=4"
+      },
+      "pullRequests": {
+        "nodes": [
+          {
+            "id": "PR_kwDOexample1",
+            "number": 1001,
+            "title": "PR タイトル 1",
+            "url": "https://github.com/example-org-1/example-repo-1/pull/1001",
+            "createdAt": "2026-11-20T11:52:31Z",
+            "updatedAt": "2026-12-02T03:24:55Z",
+            "baseRefName": "master",
+            "headRefName": "feature-1",
+            "author": {
+              "login": "user-1",
+              "url": "https://github.com/user-1",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "user-2",
+                  "url": "https://github.com/user-2",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+                }
+              ]
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "login": "user-2",
+                    "url": "https://github.com/user-2",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                {
+                  "author": {
+                    "login": "user-2",
+                    "url": "https://github.com/user-2",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-2",
+                    "url": "https://github.com/user-2",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1002?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": ""
+                },
+                {
+                  "author": {
+                    "login": "user-1",
+                    "url": "https://github.com/user-1",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1001?v=4"
+                  },
+                  "state": "COMMENTED",
+                  "body": ""
+                }
+              ]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-1",
+                            "state": "PENDING"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-2",
+                            "state": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-3",
+                            "state": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-4",
+                            "state": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-5",
+                            "state": "SUCCESS"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-6",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample2",
+            "number": 1002,
+            "title": "PR タイトル 2",
+            "url": "https://github.com/example-org-1/example-repo-1/pull/1002",
+            "createdAt": "2026-12-02T03:20:30Z",
+            "updatedAt": "2026-12-02T03:21:43Z",
+            "baseRefName": "master",
+            "headRefName": "feature-2",
+            "author": {
+              "login": "user-3",
+              "url": "https://github.com/user-3",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1003?v=4"
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "login": "user-4",
+                    "url": "https://github.com/user-4",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1004?v=4"
+                  }
+                },
+                {
+                  "requestedReviewer": {
+                    "login": "user-5",
+                    "url": "https://github.com/user-5",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1005?v=4"
+                  }
+                },
+                {
+                  "requestedReviewer": null
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-1",
+                            "state": "PENDING"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-2",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample3",
+            "number": 1003,
+            "title": "PR タイトル 3",
+            "url": "https://github.com/example-org-1/example-repo-1/pull/1003",
+            "createdAt": "2026-12-02T03:12:17Z",
+            "updatedAt": "2026-12-02T03:13:19Z",
+            "baseRefName": "master",
+            "headRefName": "feature-3",
+            "author": {
+              "login": "user-6",
+              "url": "https://github.com/user-6",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1006?v=4"
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "login": "user-7",
+                    "url": "https://github.com/user-7",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1007?v=4"
+                  }
+                },
+                {
+                  "requestedReviewer": {
+                    "login": "user-8",
+                    "url": "https://github.com/user-8",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1008?v=4"
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-1",
+                            "state": "PENDING"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-2",
+                            "state": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample4",
+            "number": 1004,
+            "title": "PR タイトル 4",
+            "url": "https://github.com/example-org-1/example-repo-1/pull/1004",
+            "createdAt": "2026-12-02T02:23:49Z",
+            "updatedAt": "2026-12-02T02:24:52Z",
+            "baseRefName": "master",
+            "headRefName": "feature-4",
+            "author": {
+              "login": "user-9",
+              "url": "https://github.com/user-9",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1009?v=4"
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewRequests": {
+              "nodes": [
+                {
+                  "requestedReviewer": {
+                    "login": "user-10",
+                    "url": "https://github.com/user-10",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1010?v=4"
+                  }
+                },
+                {
+                  "requestedReviewer": {
+                    "login": "user-11",
+                    "url": "https://github.com/user-11",
+                    "avatarUrl": "https://avatars.githubusercontent.com/u/1011?v=4"
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-1",
+                            "state": "FAILURE"
+                          },
+                          {
+                            "__typename": "StatusContext",
+                            "context": "ci/status-2",
+                            "state": "PENDING"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "repo_1": {
+      "name": "example-repo-2",
+      "url": "https://github.com/example-org-2/example-repo-2",
+      "owner": {
+        "login": "example-org-2",
+        "url": "https://github.com/example-org-2",
+        "avatarUrl": "https://avatars.githubusercontent.com/u/2?v=4"
+      },
+      "pullRequests": {
+        "nodes": [
+          {
+            "id": "PR_kwDOexample5",
+            "number": 1005,
+            "title": "PR タイトル 5",
+            "url": "https://github.com/example-org-2/example-repo-2/pull/1005",
+            "createdAt": "2026-12-02T04:33:09Z",
+            "updatedAt": "2026-12-02T05:33:37Z",
+            "baseRefName": "main",
+            "headRefName": "feature-5",
+            "author": {
+              "login": "user-12",
+              "url": "https://github.com/user-12",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1012?v=4"
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-1",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-2",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-3",
+                            "status": "IN_PROGRESS",
+                            "conclusion": null
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-4",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-5",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-6",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample6",
+            "number": 1006,
+            "title": "PR タイトル 6",
+            "url": "https://github.com/example-org-2/example-repo-2/pull/1006",
+            "createdAt": "2026-12-02T03:33:05Z",
+            "updatedAt": "2026-12-02T05:29:11Z",
+            "baseRefName": "main",
+            "headRefName": "feature-6",
+            "author": {
+              "login": "user-13",
+              "url": "https://github.com/user-13",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1013?v=4"
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "user-14",
+                  "url": "https://github.com/user-14",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/1014?v=4"
+                }
+              ]
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "SUCCESS",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-1",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-2",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-3",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-4",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-5",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-6",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample7",
+            "number": 1007,
+            "title": "PR タイトル 7",
+            "url": "https://github.com/example-org-2/example-repo-2/pull/1007",
+            "createdAt": "2026-10-22T18:14:25Z",
+            "updatedAt": "2026-12-02T05:21:24Z",
+            "baseRefName": "main",
+            "headRefName": "feature-7",
+            "author": {
+              "login": "user-15",
+              "url": "https://github.com/user-15",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1015?v=4"
+            },
+            "assignees": {
+              "nodes": [
+                {
+                  "login": "user-16",
+                  "url": "https://github.com/user-16",
+                  "avatarUrl": "https://avatars.githubusercontent.com/u/1016?v=4"
+                }
+              ]
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "FAILURE",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-1",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-2",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-3",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-4",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-5",
+                            "status": "COMPLETED",
+                            "conclusion": "CANCELLED"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-6",
+                            "status": "COMPLETED",
+                            "conclusion": "FAILURE"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_kwDOexample8",
+            "number": 1008,
+            "title": "PR タイトル 8",
+            "url": "https://github.com/example-org-2/example-repo-2/pull/1008",
+            "createdAt": "2026-12-02T02:50:34Z",
+            "updatedAt": "2026-12-02T05:18:07Z",
+            "baseRefName": "main",
+            "headRefName": "feature-8",
+            "author": {
+              "login": "user-17",
+              "url": "https://github.com/user-17",
+              "avatarUrl": "https://avatars.githubusercontent.com/u/1017?v=4"
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewRequests": {
+              "nodes": []
+            },
+            "reviews": {
+              "nodes": []
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "statusCheckRollup": {
+                      "state": "PENDING",
+                      "contexts": {
+                        "nodes": [
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-1",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-2",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-3",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-4",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-5",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          },
+                          {
+                            "__typename": "CheckRun",
+                            "name": "check-6",
+                            "status": "COMPLETED",
+                            "conclusion": "SUCCESS"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

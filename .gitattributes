@@ -1,0 +1,3 @@
+# tell-core のテストは、テストデータを文字列のまま比べる。Windows の checkout で改行が CRLF に
+# ならないよう LF に固定する
+crates/*/testdata/** text eol=lf
