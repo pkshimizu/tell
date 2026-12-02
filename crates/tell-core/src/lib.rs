@@ -6,6 +6,7 @@
 pub mod app_dirs;
 pub mod electron_config;
 pub mod github;
+pub mod pull_request_list;
 pub mod settings;
 pub mod update;
 pub mod view_state;
