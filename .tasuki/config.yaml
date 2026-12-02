@@ -1,0 +1,96 @@
+# Tasuki の設定。対象リポジトリの .tasuki/config.yaml に置く。
+# 点検: tasuki check <対象リポジトリのフォルダ>
+
+github:
+  repo: pkshimizu/tell # 対象リポジトリ
+
+discord:
+  channels: # ID は数字だけでも文字列（"..."）で書く
+    requirements: '1577481206478405753' # 要件チャンネル（人が要件を投稿する）
+    questions: '1577481223381717053' # 質問チャンネル（Tasuki がスレッドを作って質問する）
+    notices: '1577481243841405110' # お知らせチャンネル（PR の作成・マージ、要件の完了）
+  allowed_users: # 要件と返信を受け付ける人（ユーザー ID）
+    - '714417294549450753'
+
+# ここから下は省略できる（書いてあるのは既定値）
+
+merge: # 工程ごとに auto（CI が合格したら Tasuki がマージ）か human（人が GitHub でマージ）
+  spec: auto
+  design: auto
+  implementation: auto
+  require_ci: true # CI の無いリポジトリで auto を使うときだけ false にする
+
+poll_interval: 60 # Discord と GitHub を確かめる間隔（秒）
+
+limits:
+  agents: 2 # 同時に動かす作業エージェントの数
+
+language: 日本語 # エージェントが書く文章の言語
+
+paths:
+  specs: docs/specs # 仕様の置き場
+  design: docs/design # デザイン（HTML モック）の置き場
+  design_system: docs/design-system # デザインシステムの置き場
+
+board: # GitHub Projects のボード「Tell」。Ready の Issue から着手し、Backlog から Ready に上げる
+  owner: pkshimizu
+  number: 21
+  field: Status
+  backlog: Backlog
+  ready: Ready
+
+# プロダクトの情報の置き場。書いていない種類は既定値（下のコメント）を使う。
+knowledge:
+  implementation_rules: # 実装ルール（プログラマー）
+    - docs/rules/testing.md
+    - docs/rules/ci-workflow.md
+  commit_rules: .claude/rules/commit.md # コミットルール
+  pr_rules: .claude/rules/pull-request.md # プルリクルール（ブランチ名の決まりを含む）
+
+# 作業フォルダ（git worktree）を用意したあとに実行する準備コマンド
+workspace:
+  setup:
+    - npm ci
+  setup_on_change: # このファイルが変わったら、もう一度実行する
+    - package-lock.json
+
+# 既定値の一覧（参考）。
+# 種類ごとに、ファイル・フォルダ・その一覧を書ける。フォルダは中の .md を名前の順に読む。無い文書は読み飛ばす。
+# knowledge:
+#   context: docs/CONTEXT.md # コンテキスト（すべてのエージェント）
+#   architecture: # アーキテクチャ（すべてのエージェント）
+#     - docs/ARCHITECTURE.md
+#     - docs/architecture
+#   spec_rules: docs/rules/spec.md # 仕様作成ルール（仕様マスター）
+#   implementation_rules: # 実装ルール（プログラマー）
+#     - docs/rules/implementation.md
+#     - docs/rules/implementation
+#   review_perspectives: # レビュー観点（レビュアー）
+#     - docs/review-perspectives.md
+#     - docs/review-perspectives
+#   commit_rules: docs/rules/commit.md # コミットルール（コミットする役）
+#   task_rules: docs/rules/task.md # タスク作成ルール（プランナー）
+#   pr_rules: docs/rules/pr.md # プルリクルール（PR を作る役）
+#   merge_rules: docs/rules/merge.md # マージルール（司令塔）
+
+# GitHub Projects のボード（書かなければ使わない）。Ready に着手できる Issue が無いとき、
+# 司令塔が Backlog の Issue を Ready に上げる。上げられなければ質問チャンネルで聞く。
+# gh のトークンに project の権限が要る（gh auth refresh -s project）
+# board:
+#   owner: octocat # ボードを持つユーザー名か組織名
+#   number: 1 # ボードの URL の projects/<番号>
+#   field: Status # 列を表す項目
+#   backlog: Backlog
+#   ready: Ready
+
+# 管理画面（tasuki start と一緒に配信する。この PC からだけ開ける）
+# admin:
+#   enabled: true
+#   port: 4680 # 使用中なら空いているポートに切り替える
+
+# 役ごとのモデル（省略すると Claude Code の既定のモデル）
+# agents:
+#   dispatcher:
+#     model: ...
+#   programmer:
+#     model: ...

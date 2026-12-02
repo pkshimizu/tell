@@ -9,6 +9,16 @@
 - If not matching, display error message: "Pull requests can only be created from feature/\* branches"
 - Exit the process if branch pattern doesn't match
 
+### Branch Naming
+
+Use these names for new branches. This applies to people and to Tasuki agents alike; Tasuki's
+instructions show `tasuki/...` branch names only as examples, and this rule takes precedence.
+
+- Work for an Issue: `feature/{issue_id}-{short-name}` (e.g. `feature/212-rust-workspace`)
+- Specification (Tasuki's spec master): `feature/spec-{short-name}`
+- Design mock (Tasuki's UI designer): `feature/design-{short-name}`
+- `{short-name}` is lowercase kebab-case English
+
 ## Pull Request Content Generation
 
 ### 2. Analyze Commit History and Changes
