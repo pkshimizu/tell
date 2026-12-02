@@ -124,6 +124,22 @@ function MyFeature() {
 }
 ```
 
+### Rust + Slint 版（`ui/`、`crates/`）
+
+tell は Rust + Slint に移植中（#224）。構成と手順は CONTRIBUTING.md の「Rust + Slint 版（移植中）」。
+画面の部品の決まりは Electron 版と同じ:
+
+1. **画面**（`ui/screens/`）:
+   - 自前の部品（`ui/components/`）、テーマ（`ui/theme.slint`）、ほかの画面だけを import する
+   - `std-widgets.slint` などの部品集を直接使わない。色は直接書かず `Theme` の値を使う
+   - import の決まりは `crates/tell-app/src/ui_rules.rs` のテストで確かめている
+2. **部品**（`ui/components/`）:
+   - `std-widgets.slint` や Slint の要素（`Rectangle`、`Text` など）を使ってよい
+   - 画面から使いやすい、そろった API にする
+
+ロジックは、UI にも通信にも依存しないものを `crates/tell-core` に置き、テストを付ける。OS から取る値
+（フォルダの場所など）は `crates/tell-app` で取り、引数で `tell-core` に渡す。
+
 ### TypeScript Configuration
 
 - `tsconfig.node.json` - Main and preload processes (Node.js environment)

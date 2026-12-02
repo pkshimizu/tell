@@ -1,0 +1,32 @@
+// 色と文字の大きさ。今の MUI のテーマ（src/renderer/theme.ts）の色を移したもの。
+// 部品（components/）はここの値を使い、色を直接書かない。
+import { Palette } from "std-widgets.slint";
+
+export enum ThemeMode { light, dark, system }
+
+export global Theme {
+    in-out property <ThemeMode> mode: ThemeMode.system;
+    // System のときのシステムの外観。Rust 側で入れる。
+    in-out property <bool> system-dark: false;
+    out property <bool> dark: mode == ThemeMode.dark || (mode == ThemeMode.system && system-dark);
+
+    out property <color> background: dark ? #121212 : #fafafa;
+    out property <color> paper: dark ? #1e1e1e : #ffffff;
+    out property <color> text: dark ? #ffffff : #000000de;
+    out property <color> text-secondary: dark ? #ffffffb3 : #00000099;
+    out property <color> divider: dark ? #ffffff1f : #0000001f;
+    out property <color> primary: dark ? #90caf9 : #1976d2;
+    out property <color> success: dark ? #66bb6a : #4caf50;
+    out property <color> warning: dark ? #ffa726 : #ff9800;
+    out property <color> error: #f44336;
+    out property <color> info: dark ? #90caf9 : #2196f3;
+
+    out property <length> font-size: 14px;
+    out property <length> caption-size: 12px;
+
+    // std-widgets の部品の配色も合わせる。System のときは unknown にして、システムに任せる。
+    public function apply(new-mode: ThemeMode) {
+        mode = new-mode;
+        Palette.color-scheme = new-mode == ThemeMode.light ? ColorScheme.light : new-mode == ThemeMode.dark ? ColorScheme.dark : ColorScheme.unknown;
+    }
+}

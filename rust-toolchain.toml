@@ -1,0 +1,5 @@
+# 手元と CI で同じ Rust を使う。上げるときは Cargo.toml の rust-version も見直す。
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

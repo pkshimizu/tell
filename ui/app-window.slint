@@ -1,0 +1,16 @@
+// アプリのウィンドウ。build.rs がこのファイルを Rust のコードにする。
+import { HomeScreen } from "screens/home-screen.slint";
+import { Theme } from "theme.slint";
+
+export { Theme }
+
+export component AppWindow inherits Window {
+    title: "tell";
+    icon: @image-url("../assets/icon.png");
+    // Electron 版の既定の大きさ（src/main/index.ts）に合わせる
+    preferred-width: 900px;
+    preferred-height: 780px;
+    background: Theme.background;
+
+    HomeScreen { }
+}
