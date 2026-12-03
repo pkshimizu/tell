@@ -181,15 +181,15 @@ pub fn remove_repository(
     check_saved(&updated.save)
 }
 
-/// アカウントの PAT を読む。無ければ認証エラーとして扱う（Electron 版の設定を取り込んだときに PAT が
-/// 無かったアカウントなど）。
+/// アカウントの PAT を読む。無ければ（空も含む）認証エラーとして扱う（Electron 版の設定を取り込んだ
+/// ときに PAT が無かったアカウントなど）。
 pub fn token_of(
     credentials: &dyn CredentialStore,
     account_id: &str,
 ) -> Result<Secret, SettingsNotice> {
     match credentials.get(GITHUB_SERVICE, account_id) {
-        Ok(Some(token)) => Ok(token),
-        Ok(None) => Err(SettingsNotice::GitHub(github::GitHubError::Unauthorized)),
+        Ok(Some(token)) if !token.expose().is_empty() => Ok(token),
+        Ok(_) => Err(SettingsNotice::GitHub(github::GitHubError::Unauthorized)),
         Err(error) => Err(credential_failed(&error)),
     }
 }
@@ -646,5 +646,13 @@ mod tests {
             .set(GITHUB_SERVICE, "id-alice", &token("ghp"))
             .unwrap();
         assert_eq!(token_of(&credentials, "id-alice").unwrap().expose(), "ghp");
+        // 空の PAT も無いのと同じ
+        credentials
+            .set(GITHUB_SERVICE, "id-empty", &token(""))
+            .unwrap();
+        assert_eq!(
+            token_of(&credentials, "id-empty"),
+            Err(SettingsNotice::GitHub(github::GitHubError::Unauthorized))
+        );
     }
 }

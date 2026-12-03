@@ -1,7 +1,8 @@
 //! tell の Rust + Slint 版の実行ファイル。
 //!
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
-//! 別スレッドの処理と画面のつなぎ込み。その上に、設定の画面（#220）を足している。
+//! 別スレッドの処理と画面のつなぎ込み。その上に、PR の一覧（#218、pull_requests.rs）と設定の画面
+//! （#220）を足している。
 //!
 //! 設定（`settings.json`）は起動のときに読み込み、[`SharedSettings`] にまとめて持つ。設定を変える
 //! 画面は、どれもそこを通して保存する。
@@ -20,6 +21,7 @@ mod github_client;
 mod logging;
 #[allow(dead_code)]
 mod migration;
+mod pull_requests;
 mod settings_actions;
 mod settings_screen;
 #[allow(dead_code)]
@@ -120,6 +122,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     avatar::install(&ui, runtime.handle());
     system::install(&ui);
     let _settings_screen = settings_screen::install(
+        &ui,
+        Rc::clone(&shared_settings),
+        Arc::new(KeyringStore),
+        runtime.handle(),
+    );
+    pull_requests::install(
         &ui,
         Rc::clone(&shared_settings),
         Arc::new(KeyringStore),

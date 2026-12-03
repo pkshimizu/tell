@@ -4,19 +4,23 @@
 //! Electron 版の `src/renderer/features/github/pull-request-tree.ts`、
 //! `pull-requests-panel.tsx`、`pull-request-view.tsx`、`src/renderer/hooks/text.ts`、
 //! `src/main/services/github-service.ts` の `getPullRequests` を移したもの。画面（#218）がこれを使う。
+//! 画面の状態と遷移は [`screen`]、画面に並べる行は [`view`] にある。
 //!
 //! 今の時刻やタイムゾーンは引数で受け取り、テストで固定できるようにしている。
 
 pub mod fetch;
 pub mod list;
+pub mod screen;
 pub mod time;
 pub mod tree;
+pub mod view;
 
 pub use fetch::{AuthFailed, merge_account_results};
 pub use list::{
     OwnerGroup, RepositoryGroup, build_pull_request_list, filter_my_pull_requests,
     group_pull_requests, is_my_pull_request, sort_pull_requests,
 };
+pub use screen::{AutoReload, Content, FetchNotice, FetchTicket, PullRequestScreen};
 pub use time::{
     RelativeTime, RelativeTimeKind, Timestamp, UpdateTimeColor, format_date_time, parse_timestamp,
     relative_time, update_time_color,

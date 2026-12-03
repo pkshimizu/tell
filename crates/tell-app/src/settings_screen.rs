@@ -617,26 +617,35 @@ impl SettingsScreen {
     }
 
     fn notify(&self, notice: &SettingsNotice) {
-        if !notice.is_success() {
-            tracing::warn!("Settings: {notice:?}");
-        }
         if let Some(ui) = self.ui.upgrade() {
-            let (kind, value, detail) = toast_of(notice, format_local_time);
-            ui.global::<ToastState>()
-                .invoke_show_with_detail(kind, value.into(), detail.into());
+            show_notice(&ui, notice);
         }
     }
 }
 
+/// 知らせる内容をトーストで出す（エラーはログにも残す）。PR の一覧の画面からも使う。
+pub fn show_notice(ui: &AppWindow, notice: &SettingsNotice) {
+    if !notice.is_success() {
+        tracing::warn!("Settings: {notice:?}");
+    }
+    let (kind, value, detail) = toast_of(notice, format_local_time);
+    ui.global::<ToastState>()
+        .invoke_show_with_detail(kind, value.into(), detail.into());
+}
+
 /// PAT で GitHub の API から取った値。
-struct FetchedAccount {
-    token: Secret,
-    account: github::Account,
-    expired_at: Option<String>,
+pub struct FetchedAccount {
+    pub token: Secret,
+    pub account: github::Account,
+    pub expired_at: Option<String>,
 }
 
 /// PAT の持ち主と有効期限を取る（Electron 版の `addGitHubAccount` / `updateGitHubAccountToken`）。
-async fn fetch_account(client: GitHubClient, token: Secret) -> Result<FetchedAccount, GitHubError> {
+/// PR の一覧のトークンの更新のダイアログからも使う。
+pub async fn fetch_account(
+    client: GitHubClient,
+    token: Secret,
+) -> Result<FetchedAccount, GitHubError> {
     let account = client.get_account(&token).await?;
     let expired_at = client.get_token_expiration(&token).await;
     Ok(FetchedAccount {
@@ -646,7 +655,7 @@ async fn fetch_account(client: GitHubClient, token: Secret) -> Result<FetchedAcc
     })
 }
 
-fn client_unavailable() -> SettingsNotice {
+pub fn client_unavailable() -> SettingsNotice {
     SettingsNotice::GitHub(GitHubError::Other(github::OtherError::Network {
         detail: "the HTTP client is not available".to_owned(),
     }))

@@ -1,0 +1,139 @@
+// PR の一覧の画面と Rust（crates/tell-app の pull_requests.rs）をつなぐ global と、その型。
+//
+// Rust からは文言ではなく「種類 + 値」を渡し、文言はここで @tr() にする（#132 の翻訳のため）。
+
+// 一覧の場所に出すもの（tell-core の pull_request_list::Content）。
+export enum ListContent { no-repositories, loading, empty, list }
+
+// チェックのアイコン（tell-core の pull_request_list::view::CheckIcon）。
+export enum CheckIconKind { running, success, failure, skipped, pending }
+
+// レビュアーの状態（tell-core の github::ReviewStatus）。
+export enum ReviewStatusKind { approved, changes-requested, commented, pending, dismissed }
+
+// 更新時刻の色（tell-core の pull_request_list::UpdateTimeColor）。
+export enum UpdateColor { success, warning, error, critical }
+
+// 相対時刻の種類（tell-core の pull_request_list::RelativeTimeKind。dayjs の区分）。
+export enum RelativeKind { few-seconds, minute, minutes, hour, hours, day, days, month, months, year, years }
+
+// 相対時刻。known が false なら日時を読めなかった。
+export struct RelativeTimeData {
+    known: bool,
+    kind: RelativeKind,
+    value: int,
+    future: bool,
+}
+
+export struct UserData {
+    name: string,
+    url: string,
+    avatar-url: string,
+}
+
+export struct CheckData {
+    name: string,
+    icon: CheckIconKind,
+}
+
+export struct ReviewerData {
+    user: UserData,
+    status: ReviewStatusKind,
+    comments: int,
+}
+
+// 一覧の 1 行。is-heading なら、オーナー / リポジトリの見出し。そうでなければ PR のカード。
+export struct ListRowData {
+    is-heading: bool,
+    owner-login: string,
+    owner-avatar-url: string,
+    repository-name: string,
+    number: int,
+    title: string,
+    url: string,
+    source-branch: string,
+    target-branch: string,
+    checks: [CheckData],
+    created: RelativeTimeData,
+    updated: RelativeTimeData,
+    update-color: UpdateColor,
+    author: UserData,
+    assignees: [UserData],
+    reviewers: [ReviewerData],
+    // ツリーのインデントの段数と、上の行と線をつなぐ段数
+    indent: int,
+    connected-levels: int,
+}
+
+export global PullRequests {
+    in property <ListContent> content: ListContent.loading;
+    in property <[ListRowData]> rows;
+    in property <bool> only-mine: true;
+    // 並べ替えの項目（0: Created、1: Updated、2: Author）と向き（0: Desc、1: Asc）
+    in property <int> sort-key-index: 1;
+    in property <int> sort-order-index: 0;
+    // 取得中（更新のボタンをスピナーにする）
+    in property <bool> fetching;
+    // 次の自動更新までの残り（1.0 で満タン）
+    in property <float> remaining: 1.0;
+    in property <RelativeTimeData> last-fetched;
+
+    // トークンの更新のダイアログ
+    in property <bool> token-dialog-open;
+    in property <[string]> token-accounts;
+    in property <int> token-account-index;
+    in property <bool> token-processing;
+
+    callback set-only-mine(only-mine: bool);
+    callback select-sort(key-index: int, order-index: int);
+    callback refresh();
+    callback submit-token(account-index: int, token: string);
+    callback cancel-token();
+}
+
+// 文言（相対時刻）。エラーなどのトーストの文言は、設定の画面と同じ ToastKind（app-state.slint）で作る。
+export global PullRequestTexts {
+    public pure function relative(time: RelativeTimeData) -> string {
+        if !time.known {
+            return "";
+        }
+        if time.future {
+            return @tr("in {}", self.span(time));
+        }
+        return @tr("{} ago", self.span(time));
+    }
+
+    pure function span(time: RelativeTimeData) -> string {
+        if time.kind == RelativeKind.few-seconds {
+            return @tr("a few seconds");
+        }
+        if time.kind == RelativeKind.minute {
+            return @tr("a minute");
+        }
+        if time.kind == RelativeKind.minutes {
+            return @tr("{} minutes", time.value);
+        }
+        if time.kind == RelativeKind.hour {
+            return @tr("an hour");
+        }
+        if time.kind == RelativeKind.hours {
+            return @tr("{} hours", time.value);
+        }
+        if time.kind == RelativeKind.day {
+            return @tr("a day");
+        }
+        if time.kind == RelativeKind.days {
+            return @tr("{} days", time.value);
+        }
+        if time.kind == RelativeKind.month {
+            return @tr("a month");
+        }
+        if time.kind == RelativeKind.months {
+            return @tr("{} months", time.value);
+        }
+        if time.kind == RelativeKind.year {
+            return @tr("a year");
+        }
+        return @tr("{} years", time.value);
+    }
+}

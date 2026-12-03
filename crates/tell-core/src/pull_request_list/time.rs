@@ -310,8 +310,13 @@ const THRESHOLDS: [(RelativeTimeKind, Option<u64>, Option<Unit>); 11] = [
 
 /// `target` の、`now` から見た相対時刻（dayjs の `dayjs(target).fromNow()`。区切りも同じ）。
 ///
-/// 月と年の差は、暦（UTC）で数える。
-pub fn relative_time(target: Timestamp, now: Timestamp) -> RelativeTime {
+/// 月と年の差は、ローカルの暦で数える（dayjs と同じ）。`utc_offset_seconds` は、ローカルの
+/// タイムゾーンの UTC からの差（秒。[`format_date_time`] と同じ）。夏時間の無いタイムゾーンでは
+/// dayjs と同じ結果になる。
+pub fn relative_time(target: Timestamp, now: Timestamp, utc_offset_seconds: i32) -> RelativeTime {
+    // 月の差は暦の日にちで決まるので、両方をローカルの時刻にずらしてから数える（差は変わらない）
+    let offset = i64::from(utc_offset_seconds) * SECOND;
+    let (target, now) = (target + offset, now + offset);
     let mut result = 0.0;
     let mut previous = THRESHOLDS[0].0;
     for (index, (kind, limit, unit)) in THRESHOLDS.into_iter().enumerate() {
@@ -618,7 +623,7 @@ mod tests {
         let now = at("2026-03-31T12:00:00Z");
         for &(diff, expected) in DAYJS_CASES {
             assert_eq!(
-                relative_time(now + diff, now).to_english(),
+                relative_time(now + diff, now, 0).to_english(),
                 expected,
                 "diff {diff} ms"
             );
@@ -626,10 +631,54 @@ mod tests {
     }
 
     #[test]
+    fn relative_time_counts_months_in_the_local_calendar() {
+        // TZ=Asia/Tokyo の dayjs で出した値（TZ=UTC では括弧の中の値になる）。PR #238 のレビューの #1
+        const TOKYO: i32 = 9 * 3600;
+        let cases = [
+            // (2 months ago)
+            (
+                "2025-11-30T19:00:00Z",
+                "2026-01-15T15:00:00Z",
+                "a month ago",
+            ),
+            // (a month ago)
+            (
+                "2025-12-28T15:00:00Z",
+                "2026-02-12T15:00:00Z",
+                "2 months ago",
+            ),
+            // (a year ago)
+            (
+                "2025-03-14T15:00:00Z",
+                "2026-01-28T15:00:00Z",
+                "10 months ago",
+            ),
+        ];
+        for (target, now, expected) in cases {
+            assert_eq!(
+                relative_time(at(target), at(now), TOKYO).to_english(),
+                expected,
+                "{target} from {now}"
+            );
+            assert_ne!(
+                relative_time(at(target), at(now), 0).to_english(),
+                expected,
+                "{target} from {now} (UTC)"
+            );
+        }
+        // 時と日の区切りは時差に関わらない
+        let now = at("2026-01-10T00:00:00Z");
+        assert_eq!(
+            relative_time(now - 3 * HOUR, now, TOKYO),
+            relative_time(now - 3 * HOUR, now, 0)
+        );
+    }
+
+    #[test]
     fn relative_time_returns_kind_and_value() {
         let now = at("2026-01-10T00:00:00Z");
         assert_eq!(
-            relative_time(now - 3 * HOUR, now),
+            relative_time(now - 3 * HOUR, now, 0),
             RelativeTime {
                 kind: RelativeTimeKind::Hours,
                 value: 3,
@@ -637,7 +686,7 @@ mod tests {
             }
         );
         assert_eq!(
-            relative_time(now + 5 * DAY, now),
+            relative_time(now + 5 * DAY, now, 0),
             RelativeTime {
                 kind: RelativeTimeKind::Days,
                 value: 5,
@@ -645,8 +694,11 @@ mod tests {
             }
         );
         // 今と同じ時刻は過去として扱う
-        assert!(!relative_time(now, now).future);
-        assert_eq!(relative_time(now, now).kind, RelativeTimeKind::FewSeconds);
+        assert!(!relative_time(now, now, 0).future);
+        assert_eq!(
+            relative_time(now, now, 0).kind,
+            RelativeTimeKind::FewSeconds
+        );
     }
 
     #[test]

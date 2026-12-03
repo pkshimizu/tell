@@ -10,12 +10,13 @@ import { TButton, ButtonVariant } from "components/button.slint";
 import { TAboutSlint } from "components/about.slint";
 import { Actions, EditCommand, EditAction } from "components/actions.slint";
 import { AvatarImages } from "components/avatar.slint";
-import { HomeScreen } from "screens/home-screen.slint";
+import { HomeScreen, PullRequests, PullRequestTexts } from "screens/home-screen.slint";
 import { SettingsScreen } from "screens/settings-screen.slint";
 import { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase } from "screens/settings/settings-state.slint";
 import { DebugScreen } from "screens/debug-screen.slint";
 
 export { Theme, ThemeMode, AppState, Screen, ToastState, ToastKind, Actions, AvatarImages }
+export { PullRequests, PullRequestTexts }
 export { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase }
 
 export component AppWindow inherits Window {
@@ -149,6 +150,11 @@ export component AppWindow inherits Window {
                 width: parent.width;
                 height: parent.height;
                 visible: AppState.screen == Screen.home;
+                window-width: root.width;
+                window-height: root.height;
+                open-github-settings => {
+                    AppState.navigate(Screen.settings);
+                }
             }
 
             SettingsScreen {
