@@ -221,22 +221,32 @@ Electron + React で作った tell を、Rust と Slint で作り直す。画面
 - **macOS の配布物**: Velopack の `vpk pack` で、署名・公証済みの `.pkg`（インストール先を
   `/Applications` か `~/Applications` から選べ、入れたあとにアプリが起動する）と、ポータブル版を作る。
   DMG はやめる。`.pkg` の署名には **Developer ID Installer** の証明書が別に必要になる（今の
-  `CSC_LINK` は Developer ID Application だけの想定）。アプリは Universal（arm64 + x86_64 を `lipo` で
+  `CSC_LINK` は Developer ID Application だけの想定。#211 で `CSC_INSTALLER_LINK` /
+  `CSC_INSTALLER_KEY_PASSWORD` に登録した）。アプリは Universal（arm64 + x86_64 を `lipo` で
   まとめる）。
+  - Release には `.pkg` とポータブル版（ZIP）の両方を置き、README・LP の案内は `.pkg` を先にする
+    （#211 で決めた）。どちらも署名・公証済みで、ポータブル版の `.app` にも公証のチケットが付く。
+  - `.pkg` で入れたアプリは root の持ち物になるため、最初の更新で 1 回だけ管理者のパスワードを
+    求められる（それ以降は求められない）。ポータブル版を自分で「アプリケーション」へ移したときは
+    求められない。#211 で実機で確かめた。
 - **Windows の配布物**: `vpk pack` の `Setup.exe` とポータブル版（x64）。インストール先は
   `%LocalAppData%\tell`（今の Electron 版は `%LocalAppData%\Programs\tell`）。署名は今と同じく
   しない（#76 で対応）。
 - **更新の置き場所**: Velopack の更新情報（`releases.{channel}.json`）とパッケージ（`.nupkg`）を
   GitHub Release のアセットにして、アプリは `https://github.com/pkshimizu/tell/releases/latest/download/`
-  から取る。差分の更新を作るため、CI で前の版のパッケージを取ってから pack する。Velopack の GitHub
-  用の取得元を使うか、HTTP の取得元で足りるかは、ステップ 0 で決める。
+  から取る。差分の更新を作るため、CI で前の版のパッケージを取ってから pack する。
+  - 取得元は Velopack の HTTP の取得元（`HttpSource`）で、上の `latest/download/` を見る（#211 で
+    決めた）。GitHub の API の回数制限を受けないため。差分を使えるのは 1 つ前の版からの更新だけで、
+    2 つ以上前の版からは完全なパッケージになる。Pre-release を配る必要が出たら `GithubSource` に替える。
+  - `.pkg` で入れた直後の最初の更新は、手元に元のパッケージが無いため完全なパッケージになる。
+    2 回目の更新から差分を使う（#211 で実機で確かめた）。
 - **バージョンの正は Cargo の workspace に移す**: 切り替えのリリースで Electron を消すと、
   `package.json` はリリース用のスクリプト（`.github/scripts/*.mjs` のテスト）のためだけに残る。
   そこで `Cargo.toml` の `[workspace.package] version` を正にし、`prepare-release.yml` と
   `check-version` をそちらに合わせる。番号は Electron 版の続き（次は 0.3.0）にする。
-- **Slint のライセンス**: tell は MIT なので、Slint は無償ライセンス（Royalty-free）で使う。About の
-  画面などに Slint を使っていることを表示する（表示のしかたはステップ 0 でライセンスの本文を確かめて
-  決める）。
+- **Slint のライセンス**: tell は MIT なので、Slint は無償ライセンス（Royalty-free 2.0）で使う。
+  表示は 2 条 (b) の「Made with Slint」のバッジを公開の Web ページに出す方法にし、README と LP
+  （#182）に置く（#211 で決めた）。アプリに About の画面を作ったら、(a) の `AboutSlint` を足してもよい。
 
 ## Electron 版からの移行（ブリッジ）
 
@@ -456,6 +466,10 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 - macOS のジョブ: 2 つのアーキテクチャで `cargo build --release` → `lipo` で Universal にする →
   `.app` を組み立てる → 証明書（Developer ID Application / Installer）を一時キーチェーンに取り込む →
   `vpk pack`（署名・公証）→ `.pkg` とポータブル版。
+  - #211 で試作の workflow を動かしてわかったこと: 証明書を取り込むときの `security import -T` に
+    `/usr/bin/productbuild` を入れる（`vpk` は `.pkg` を `productbuild --sign` で署名し、入れないと
+    許可のダイアログを待って止まる）。`--signEntitlements` のファイルは拡張子を `.entitlements` に
+    する。止まったときに備えて `timeout-minutes` を付ける。公証は `.app` と `.pkg` でそれぞれ 30 秒ほど。
 - Windows のジョブ: `cargo build --release` → `vpk pack` → `Setup.exe` とポータブル版。
 - 差分の更新のため、pack の前に前の版のパッケージを取ってくる。
 - ブリッジ用のファイル: macOS の `.app` の ZIP と `latest-mac.yml`、Windows のブリッジ用
@@ -543,8 +557,8 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 ## 未確定事項（ステップ 0 で決める）
 
 - Windows でブリッジ用インストーラーが要るかどうか。
-- Velopack の更新の取得元（GitHub 用の取得元を使うか、HTTP の取得元で `latest/download` を見るか）。
+- ~~Velopack の更新の取得元~~ → HTTP の取得元で `latest/download` を見る（#211）。
 - Slint の `MenuBar` で macOS の Edit メニュー（Undo / Redo など）をどこまで出せるか。
 - ウィンドウの位置の復元に、winit からどこまでディスプレイの情報を取れるか。
-- Slint の無償ライセンスで求められる表示のしかた。
+- ~~Slint の無償ライセンスで求められる表示のしかた~~ → README と LP にバッジを出す（#211）。
 - 設定フォルダとログフォルダの、OS ごとの正確なパス。
