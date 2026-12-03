@@ -140,6 +140,9 @@ tell は Rust + Slint に移植中（#224）。構成と手順は CONTRIBUTING.m
 ロジックは、UI にも通信にも依存しないものを `crates/tell-core` に置き、テストを付ける。OS から取る値
 （フォルダの場所など）は `crates/tell-app` で取り、引数で `tell-core` に渡す。
 
+設定（`settings.json`）の読み書きは `SharedSettings`（`update` / `try_update` / `subscribe`）だけを
+通す。画面や機能ごとに設定の写しを持って保存しない。詳しくは `docs/rules/rust-settings.md`。
+
 ### TypeScript Configuration
 
 - `tsconfig.node.json` - Main and preload processes (Node.js environment)
