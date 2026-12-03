@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title data-text-ja="プライバシーポリシー — tell">Privacy Policy — tell</title>
+    <link rel="icon" type="image/png" href="images/icon.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./">
+          <img src="images/icon.png" alt="" width="32" height="32" />
+          <span>tell</span>
+        </a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-set-lang="en">EN</button>
+          <button type="button" data-set-lang="ja">JA</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- AI の機能（#161）を入れたら、送信先とその内容をここに追記する。 -->
+    <main class="section">
+      <article class="container prose">
+        <h1>
+          <span data-lang="en">Privacy Policy</span><span data-lang="ja">プライバシーポリシー</span>
+        </h1>
+
+        <div data-lang="en">
+          <p>
+            This policy describes how the tell desktop app (for macOS and Windows) handles your
+            information.
+          </p>
+
+          <h2>Information we collect</h2>
+          <p>
+            We do not collect any data. tell has no servers of its own and does not send analytics,
+            usage data, or crash reports to us.
+          </p>
+
+          <h2>Information stored on your device</h2>
+          <ul>
+            <li>
+              Your GitHub Personal Access Token is stored in your operating system's credential
+              store: the Keychain on macOS and Credential Manager on Windows.
+            </li>
+            <li>
+              Settings and the information tell retrieves from GitHub (such as repositories and pull
+              requests) are kept only on your device.
+            </li>
+          </ul>
+
+          <h2>Network communication</h2>
+          <p>tell communicates only with GitHub, for the following purposes:</p>
+          <ul>
+            <li>
+              <strong>GitHub API</strong> (<code>api.github.com</code>): to retrieve the information
+              shown in the app, such as repositories and pull requests. Your Personal Access Token
+              is sent only to the GitHub API.
+            </li>
+            <li>
+              <strong>Avatar images</strong> (<code>avatars.githubusercontent.com</code>): to show
+              the avatars of users. Your Personal Access Token is not sent.
+            </li>
+            <li>
+              <strong>GitHub Releases</strong>: to check for and download app updates. Your Personal
+              Access Token is not sent. The Mac App Store version does not do this; its updates are
+              delivered by the App Store.
+            </li>
+          </ul>
+          <p>Your use of GitHub is subject to GitHub's own privacy policy.</p>
+
+          <h2>Contact</h2>
+          <p>
+            If you have any questions about this policy, please open an issue on
+            <a href="https://github.com/pkshimizu/tell/issues">GitHub Issues</a>.
+          </p>
+        </div>
+
+        <div data-lang="ja">
+          <p>
+            このポリシーは、デスクトップアプリ tell（macOS /
+            Windows）が利用者の情報をどう扱うかを説明します。
+          </p>
+
+          <h2>収集する情報</h2>
+          <p>
+            tell
+            は、データを収集しません。開発者のサーバーを持たず、利用状況・分析・クラッシュの情報を開発者に送りません。
+          </p>
+
+          <h2>端末に保存する情報</h2>
+          <ul>
+            <li>
+              GitHub の Personal Access Token は、端末の OS の資格情報の保存場所（macOS は
+              Keychain、Windows は資格情報マネージャー）に保存します。
+            </li>
+            <li>
+              設定と、GitHub
+              から取得した情報（リポジトリ・プルリクエストなど）は、端末の中だけに置きます。
+            </li>
+          </ul>
+
+          <h2>通信先</h2>
+          <p>tell が通信するのは GitHub だけです。通信の目的は次の 3 つです。</p>
+          <ul>
+            <li>
+              <strong>GitHub の API</strong>（<code>api.github.com</code>）:
+              リポジトリ・プルリクエストなど、アプリに表示する情報を取得します。利用者の Personal
+              Access Token を送るのは、GitHub の API だけです。
+            </li>
+            <li>
+              <strong>アバターの画像</strong>（<code>avatars.githubusercontent.com</code>）:
+              ユーザーのアバターを表示するために取得します。Personal Access Token は送りません。
+            </li>
+            <li>
+              <strong>GitHub Releases</strong>:
+              アプリのアップデートを確認し、ダウンロードします。Personal Access Token
+              は送りません。Mac App Store 版はこの通信を行わず、アップデートは App Store
+              が行います。
+            </li>
+          </ul>
+          <p>GitHub の利用には、GitHub のプライバシーポリシーが適用されます。</p>
+
+          <h2>お問い合わせ</h2>
+          <p>
+            このポリシーについての質問は、<a href="https://github.com/pkshimizu/tell/issues"
+              >GitHub Issues</a
+            >
+            でお知らせください。
+          </p>
+        </div>
+      </article>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <nav class="footer-links" aria-label="Footer">
+          <a href="./"><span data-lang="en">Home</span><span data-lang="ja">ホーム</span></a>
+          <a href="https://github.com/pkshimizu/tell">GitHub</a>
+          <a href="https://github.com/pkshimizu/tell/issues">Issues</a>
+        </nav>
+        <p class="copyright">&copy; noncore.net</p>
+      </div>
+    </footer>
+  </body>
+</html>
