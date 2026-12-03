@@ -8,7 +8,8 @@
 //! - 並べ替えの変更を共有の設定（[`SharedSettings`]）に保存し、設定の変更（アカウント・リポジトリ・
 //!   更新の間隔。設定の画面での変更を含む）を [`SharedSettings::subscribe`] で受けて一覧に反映する
 //! - トークンの更新は設定の画面と同じ処理（`settings_screen::fetch_account` で確かめ、
-//!   [`settings_actions::update_token`] で保存）を使う
+//!   `settings_screen::apply_token_update` で保存）を使う。成功したら（設定の画面での更新も
+//!   [`refetch_after_token_update`] で受けて）すぐに取り直す
 //! - エラーは設定の画面と同じトースト（`settings_screen::show_notice`）で、認証エラーはトークンの
 //!   更新のダイアログで知らせる
 
@@ -33,7 +34,9 @@ use crate::background::Background;
 use crate::credentials::{CredentialStore, Secret};
 use crate::github_client::{AccountPullRequestsRequest, GitHubClient};
 use crate::settings_actions;
-use crate::settings_screen::{FetchedAccount, client_unavailable, fetch_account, show_notice};
+use crate::settings_screen::{
+    FetchedAccount, apply_token_update, client_unavailable, fetch_account, show_notice,
+};
 use crate::shared_settings::SharedSettings;
 use crate::{
     AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PullRequests, RelativeKind,
@@ -145,6 +148,14 @@ pub fn install(
     view.render();
 }
 
+/// PAT を更新した（設定の画面から呼ぶ）。リポジトリがあれば、一覧をすぐに取り直す。
+///
+/// PAT は `settings.json` に無く、ログイン名と有効期限が変わらなければ設定の変更の知らせ
+/// （[`SharedSettings::subscribe`]）も届かないため、はっきり呼んでもらう。
+pub fn refetch_after_token_update() {
+    with_view(|view| view.token_updated());
+}
+
 impl PullRequestsView {
     fn tick(self: &Rc<Self>) {
         let due = self.screen.borrow_mut().tick();
@@ -186,6 +197,20 @@ impl PullRequestsView {
                 screen.start_fetch()
             }
         };
+        self.run_fetch(ticket);
+    }
+
+    /// PAT を更新した。リポジトリがあれば、手動の更新と同じく取り直す（自動更新も数え直す）。
+    fn token_updated(self: &Rc<Self>) {
+        let ticket = self.screen.borrow_mut().start_fetch_after_token_update();
+        if let Some(ticket) = ticket {
+            self.run_fetch(ticket);
+        }
+        self.render();
+    }
+
+    /// `ticket` の取得を、別スレッドで行う。
+    fn run_fetch(self: &Rc<Self>, ticket: FetchTicket) {
         let accounts = self.settings.read(accounts_to_fetch);
         let Some(client) = self.client.clone() else {
             let error = GitHubError::Other(OtherError::Network {
@@ -317,21 +342,17 @@ impl PullRequestsView {
         fetched: Result<FetchedAccount, GitHubError>,
     ) {
         self.dialog.borrow_mut().processing = false;
-        let result = fetched.map_err(SettingsNotice::from).and_then(|fetched| {
-            settings_actions::update_token(
-                &self.settings,
-                self.credentials.as_ref(),
-                account_id,
-                &fetched.token,
-                &fetched.account.login,
-                fetched.expired_at,
-            )
-        });
+        let result = apply_token_update(
+            &self.settings,
+            self.credentials.as_ref(),
+            account_id,
+            fetched,
+            || self.token_updated(),
+        );
         match result {
             Ok(notice) => {
                 self.notify(&notice);
                 self.dialog.borrow_mut().open = false;
-                self.fetch(true);
             }
             Err(notice) => self.notify(&notice),
         }

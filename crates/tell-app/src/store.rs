@@ -9,10 +9,13 @@ use std::rc::Rc;
 
 use slint::ComponentHandle;
 use tell_core::settings::ThemeMode as CoreThemeMode;
+use tell_core::settings_screen::SettingsNotice;
 use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 
 use crate::shared_settings::SharedSettings;
-use crate::{AppState, AppWindow, Screen, Theme, ThemeMode, settings_screen, theme};
+use crate::{
+    AppState, AppWindow, Screen, Theme, ThemeMode, settings_actions, settings_screen, theme,
+};
 
 pub struct Store {
     state: RefCell<ViewState>,
@@ -58,7 +61,8 @@ impl Store {
     }
 }
 
-/// `AppState` のコールバックを、ストアにつなぐ。選んだテーマは共有の設定に保存する。
+/// `AppState` のコールバックを、ストアにつなぐ。選んだテーマは共有の設定に保存し、保存できなければ
+/// トーストで知らせる。
 pub fn install(ui: &AppWindow, store: &Rc<Store>, settings: &Rc<SharedSettings>) {
     let app = ui.global::<AppState>();
 
@@ -77,10 +81,21 @@ pub fn install(ui: &AppWindow, store: &Rc<Store>, settings: &Rc<SharedSettings>)
         if let (Some(store), Some(ui)) = (weak_store.upgrade(), weak_ui.upgrade()) {
             theme::select(&ui, &store, mode);
         }
-        if let Some(settings) = weak_settings.upgrade() {
-            settings.update(|settings| settings.theme = mode);
+        // 保存できなくても、選んだテーマは画面に当てたままにする（知らせるだけ）
+        if let Some(settings) = weak_settings.upgrade()
+            && let Err(notice) = save_theme(&settings, mode)
+            && let Some(ui) = weak_ui.upgrade()
+        {
+            settings_screen::show_notice(&ui, &notice);
         }
     });
+}
+
+/// 選んだテーマを共有の設定に保存する。次の起動で残らない（保存しなかった・失敗した）なら、
+/// 知らせる内容を返す。
+fn save_theme(settings: &SharedSettings, mode: CoreThemeMode) -> Result<(), SettingsNotice> {
+    let updated = settings.update(|settings| settings.theme = mode);
+    settings_actions::check_saved(&updated.save)
 }
 
 pub fn to_ui_screen(screen: CoreScreen) -> Screen {
@@ -137,5 +152,51 @@ mod tests {
             assert_eq!(from_ui_theme(to_ui_theme(mode)), mode);
         }
         assert_eq!(to_ui_theme(CoreThemeMode::Dark), ThemeMode::Dark);
+    }
+
+    #[test]
+    fn saving_the_theme_reports_only_lost_changes() {
+        use std::fs;
+
+        use tell_core::settings::Settings;
+
+        use crate::settings_store::{SETTINGS_FILE, SettingsStore};
+
+        let not_saved = |detail_is_empty: bool| {
+            move |result: Result<(), SettingsNotice>| match result {
+                Err(SettingsNotice::SettingsNotSaved { detail }) => {
+                    assert_eq!(detail.is_empty(), detail_is_empty, "{detail}");
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+
+        // Saved / Unchanged は知らせない
+        let dir = tempfile::tempdir().unwrap();
+        let shared = SharedSettings::new(Settings::default(), Some(SettingsStore::new(dir.path())));
+        assert_eq!(save_theme(&shared, CoreThemeMode::Dark), Ok(()));
+        assert_eq!(save_theme(&shared, CoreThemeMode::Dark), Ok(()));
+        assert_eq!(shared.get().theme, CoreThemeMode::Dark);
+
+        // Skipped（設定フォルダが分からない）は知らせる。テーマはメモリの上では変わる
+        let shared = SharedSettings::new(Settings::default(), None);
+        not_saved(true)(save_theme(&shared, CoreThemeMode::Light));
+        assert_eq!(shared.get().theme, CoreThemeMode::Light);
+
+        // Skipped（settings.json を読めず、保存を止めている）も知らせる
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join(SETTINGS_FILE)).unwrap();
+        let mut store = SettingsStore::new(dir.path());
+        let (settings, _) = store.load();
+        let shared = SharedSettings::new(settings, Some(store));
+        not_saved(true)(save_theme(&shared, CoreThemeMode::Dark));
+
+        // Failed（書けない）は、理由を添えて知らせる
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("not-a-folder");
+        fs::write(&blocker, "x").unwrap();
+        let shared = SharedSettings::new(Settings::default(), Some(SettingsStore::new(&blocker)));
+        not_saved(false)(save_theme(&shared, CoreThemeMode::Dark));
+        assert_eq!(shared.get().theme, CoreThemeMode::Dark);
     }
 }

@@ -125,6 +125,8 @@ pub struct SettingsScreen {
     client: Option<GitHubClient>,
     background: Background,
     state: RefCell<ScreenState>,
+    /// PAT の更新が成功したときに呼ぶ（PR の一覧を取り直す）
+    token_updated: Box<dyn Fn()>,
 }
 
 thread_local! {
@@ -140,11 +142,14 @@ fn with_screen(job: impl FnOnce(&SettingsScreen)) {
 }
 
 /// 設定の画面を Rust につなぐ。返した値は、アプリの終わりまで持っておく。
+///
+/// `token_updated` は PAT の更新が成功したときに呼ぶ（PR の一覧を取り直す）。
 pub fn install(
     ui: &AppWindow,
     shared: Rc<SharedSettings>,
     credentials: Arc<dyn CredentialStore>,
     background: Background,
+    token_updated: impl Fn() + 'static,
 ) -> Rc<SettingsScreen> {
     let client = GitHubClient::new()
         .inspect_err(|error| tracing::error!("Failed to create the GitHub client: {error:?}"))
@@ -156,6 +161,7 @@ pub fn install(
         client,
         background,
         state: RefCell::new(ScreenState::default()),
+        token_updated: Box::new(token_updated),
     });
     SCREEN.with(|current| *current.borrow_mut() = Rc::downgrade(&screen));
 
@@ -345,16 +351,13 @@ impl SettingsScreen {
     }
 
     fn finish_update_token(&self, account_id: &str, result: Result<FetchedAccount, GitHubError>) {
-        let result = result.map_err(SettingsNotice::from).and_then(|fetched| {
-            settings_actions::update_token(
-                &self.shared,
-                self.credentials.as_ref(),
-                account_id,
-                &fetched.token,
-                &fetched.account.login,
-                fetched.expired_at,
-            )
-        });
+        let result = apply_token_update(
+            &self.shared,
+            self.credentials.as_ref(),
+            account_id,
+            result,
+            &*self.token_updated,
+        );
         self.state
             .borrow_mut()
             .finish_update_token(account_id, result.is_ok());
@@ -640,6 +643,32 @@ pub struct FetchedAccount {
     pub expired_at: Option<String>,
 }
 
+/// PAT の更新を保存する（[`settings_actions::update_token`]）。成功したときだけ `token_updated` を
+/// 呼ぶ（PR の一覧を取り直す）。GitHub で確かめられなかった・別のアカウントの PAT・保存できない
+/// ときは呼ばない。設定の画面と、PR の一覧のトークンの更新のダイアログの両方から使う。
+pub fn apply_token_update(
+    shared: &SharedSettings,
+    credentials: &dyn CredentialStore,
+    account_id: &str,
+    fetched: Result<FetchedAccount, GitHubError>,
+    token_updated: impl FnOnce(),
+) -> Result<SettingsNotice, SettingsNotice> {
+    let result = fetched.map_err(SettingsNotice::from).and_then(|fetched| {
+        settings_actions::update_token(
+            shared,
+            credentials,
+            account_id,
+            &fetched.token,
+            &fetched.account.login,
+            fetched.expired_at,
+        )
+    });
+    if result.is_ok() {
+        token_updated();
+    }
+    result
+}
+
 /// PAT の持ち主と有効期限を取る（Electron 版の `addGitHubAccount` / `updateGitHubAccountToken`）。
 /// PR の一覧のトークンの更新のダイアログからも使う。
 pub async fn fetch_account(
@@ -894,6 +923,104 @@ mod tests {
         assert!(state.finish_update_token("a", true));
         assert_eq!(state.dialog, None);
         assert!(!state.dialog_processing);
+    }
+
+    fn fetched(login: &str, expired_at: Option<&str>) -> Result<FetchedAccount, GitHubError> {
+        Ok(FetchedAccount {
+            token: Secret::new(format!("ghp_{login}_new")),
+            account: github::Account {
+                login: login.into(),
+                name: None,
+                html_url: format!("https://github.com/{login}"),
+                avatar_url: String::new(),
+            },
+            expired_at: expired_at.map(str::to_owned),
+        })
+    }
+
+    /// `apply_token_update` を呼び、取り直しを呼んだ回数と結果を返す。
+    fn apply_counting(
+        shared: &SharedSettings,
+        credentials: &crate::credentials::MemoryStore,
+        fetched: Result<FetchedAccount, GitHubError>,
+    ) -> (u32, Result<SettingsNotice, SettingsNotice>) {
+        let calls = std::cell::Cell::new(0);
+        let result = apply_token_update(shared, credentials, "a", fetched, || {
+            calls.set(calls.get() + 1);
+        });
+        (calls.get(), result)
+    }
+
+    fn settings_with_account_a() -> Settings {
+        Settings {
+            github: github_with(&["a"]),
+            ..Settings::default()
+        }
+    }
+
+    #[test]
+    fn token_update_refetches_only_on_success() {
+        use crate::credentials::{GITHUB_SERVICE, MemoryStore};
+        use crate::settings_store::SettingsStore;
+
+        let dir = tempfile::tempdir().unwrap();
+        let shared = SharedSettings::new(
+            settings_with_account_a(),
+            Some(SettingsStore::new(dir.path())),
+        );
+        let credentials = MemoryStore::default();
+
+        // 成功したら取り直す
+        let (calls, result) = apply_counting(
+            &shared,
+            &credentials,
+            fetched("login-a", Some("2027-01-01T00:00:00.000Z")),
+        );
+        assert_eq!(calls, 1);
+        assert!(result.is_ok(), "{result:?}");
+        // ログイン名と有効期限が前と同じ（設定が変わらない）ときも取り直す
+        let (calls, result) = apply_counting(
+            &shared,
+            &credentials,
+            fetched("login-a", Some("2027-01-01T00:00:00.000Z")),
+        );
+        assert_eq!(calls, 1);
+        assert!(result.is_ok(), "{result:?}");
+
+        // GitHub で確かめられなかったら取り直さない
+        let (calls, result) = apply_counting(&shared, &credentials, Err(GitHubError::Unauthorized));
+        assert_eq!(calls, 0);
+        assert!(result.is_err());
+
+        // 別のアカウントの PAT なら取り直さない（PAT も置かない）
+        let (calls, result) = apply_counting(&shared, &credentials, fetched("someone", None));
+        assert_eq!(calls, 0);
+        assert!(result.is_err());
+        assert_eq!(
+            credentials
+                .get(GITHUB_SERVICE, "a")
+                .unwrap()
+                .map(|secret| secret.expose().to_owned()),
+            Some("ghp_login-a_new".to_owned())
+        );
+    }
+
+    #[test]
+    fn token_update_does_not_refetch_when_the_settings_are_not_saved() {
+        use crate::credentials::MemoryStore;
+
+        // 設定フォルダが分からず、保存しない
+        let shared = SharedSettings::new(settings_with_account_a(), None);
+        let (calls, result) = apply_counting(
+            &shared,
+            &MemoryStore::default(),
+            fetched("login-a", Some("2027-01-01T00:00:00.000Z")),
+        );
+        assert_eq!(calls, 0);
+        assert!(
+            matches!(result, Err(SettingsNotice::SettingsNotSaved { .. })),
+            "{result:?}"
+        );
     }
 
     #[test]
