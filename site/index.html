@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>tell — Open pull requests at a glance</title>
+    <meta
+      name="description"
+      content="tell is a desktop app for macOS and Windows that collects open pull requests from your GitHub repositories and keeps the list up to date."
+    />
+    <link rel="icon" type="image/png" href="images/icon.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js"></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./">
+          <img src="images/icon.png" alt="" width="32" height="32" />
+          <span>tell</span>
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="#features"
+            ><span data-lang="en">Features</span><span data-lang="ja">機能</span></a
+          >
+          <a href="#screenshots"
+            ><span data-lang="en">Screenshots</span
+            ><span data-lang="ja">スクリーンショット</span></a
+          >
+          <a href="#download"
+            ><span data-lang="en">Download</span><span data-lang="ja">ダウンロード</span></a
+          >
+          <a href="#support"
+            ><span data-lang="en">Support</span><span data-lang="ja">サポート</span></a
+          >
+        </nav>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" data-set-lang="en">EN</button>
+          <button type="button" data-set-lang="ja">JA</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-inner">
+          <img class="hero-icon" src="images/icon.png" alt="tell" width="128" height="128" />
+          <h1>tell</h1>
+          <p class="hero-lead">
+            <span data-lang="en"
+              >Open pull requests from your GitHub repositories, at a glance.</span
+            >
+            <span data-lang="ja"
+              >登録した GitHub リポジトリの Open なプルリクエストを、ひと目で。</span
+            >
+          </p>
+          <p class="hero-sub">
+            <span data-lang="en"
+              >A desktop app for macOS and Windows. Stay on top of reviews and CI without keeping a
+              browser tab open.</span
+            >
+            <span data-lang="ja"
+              >macOS と Windows のデスクトップアプリ。ブラウザを開きっぱなしにしなくても、レビューと
+              CI の状況を追えます。</span
+            >
+          </p>
+          <div class="hero-actions">
+            <a class="button primary" href="#download"
+              ><span data-lang="en">Download</span><span data-lang="ja">ダウンロード</span></a
+            >
+            <a class="button" href="https://github.com/pkshimizu/tell">GitHub</a>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <h2><span data-lang="en">Features</span><span data-lang="ja">機能</span></h2>
+          <ul class="features">
+            <li class="feature">
+              <h3>
+                <span data-lang="en">All open pull requests in one list</span>
+                <span data-lang="ja">Open な PR をひとつの一覧に</span>
+              </h3>
+              <p>
+                <span data-lang="en"
+                  >Register a GitHub account with a Personal Access Token, choose the repositories
+                  to watch, and see their open pull requests together.</span
+                >
+                <span data-lang="ja"
+                  >Personal Access Token で GitHub
+                  のアカウントを登録し、監視するリポジトリを選ぶと、Open
+                  なプルリクエストをまとめて表示します。</span
+                >
+              </p>
+            </li>
+            <li class="feature">
+              <h3>
+                <span data-lang="en">Automatic refresh</span>
+                <span data-lang="ja">自動で更新</span>
+              </h3>
+              <p>
+                <span data-lang="en">The list refreshes itself at the interval you choose.</span>
+                <span data-lang="ja">一覧は、選んだ間隔で自動的に取り直します。</span>
+              </p>
+            </li>
+            <li class="feature">
+              <h3>
+                <span data-lang="en">Review status and CI results</span>
+                <span data-lang="ja">レビューの状況と CI の結果</span>
+              </h3>
+              <p>
+                <span data-lang="en"
+                  >See reviewers and their review status, and the results of CI checks, right in the
+                  list.</span
+                >
+                <span data-lang="ja"
+                  >レビュアーとレビューの状況、CI のチェックの結果を一覧の中で確かめられます。</span
+                >
+              </p>
+            </li>
+            <li class="feature">
+              <h3>
+                <span data-lang="en">Stacked pull requests as a tree</span>
+                <span data-lang="ja">スタックした PR をツリーで</span>
+              </h3>
+              <p>
+                <span data-lang="en"
+                  >Pull requests based on other pull requests are shown as a tree, so you can follow
+                  a stack from bottom to top.</span
+                >
+                <span data-lang="ja"
+                  >ほかの PR を土台にした PR
+                  はツリーで表示するので、スタックを下から順にたどれます。</span
+                >
+              </p>
+            </li>
+            <li class="feature">
+              <h3>
+                <span data-lang="en">macOS and Windows</span>
+                <span data-lang="ja">macOS と Windows</span>
+              </h3>
+              <p>
+                <span data-lang="en"
+                  >The same app on both platforms, with light and dark themes.</span
+                >
+                <span data-lang="ja"
+                  >どちらの OS でも同じアプリ。ライトとダークのテーマに対応しています。</span
+                >
+              </p>
+            </li>
+            <li class="feature">
+              <h3>
+                <span data-lang="en">In-app updates</span>
+                <span data-lang="ja">アプリ内アップデート</span>
+              </h3>
+              <p>
+                <span data-lang="en"
+                  >tell checks for new versions, downloads them in the background, and updates when
+                  you restart.</span
+                >
+                <span data-lang="ja"
+                  >新しい版を確かめて裏でダウンロードし、再起動したときに更新します。</span
+                >
+              </p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- スクリーンショットは仮（今の Electron 版のもの）。#222 のあとに Rust 版のものへ差し替える。 -->
+      <section id="screenshots" class="section alt">
+        <div class="container">
+          <h2>
+            <span data-lang="en">Screenshots</span><span data-lang="ja">スクリーンショット</span>
+          </h2>
+          <div class="screenshots">
+            <figure>
+              <img
+                src="images/screenshot-light.png"
+                alt="tell in light mode"
+                width="1012"
+                height="1029"
+                loading="lazy"
+              />
+              <figcaption>
+                <span data-lang="en">Light</span><span data-lang="ja">ライト</span>
+              </figcaption>
+            </figure>
+            <figure>
+              <img
+                src="images/screenshot-dark.png"
+                alt="tell in dark mode"
+                width="1012"
+                height="1029"
+                loading="lazy"
+              />
+              <figcaption>
+                <span data-lang="en">Dark</span><span data-lang="ja">ダーク</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="download" class="section">
+        <div class="container">
+          <h2><span data-lang="en">Download</span><span data-lang="ja">ダウンロード</span></h2>
+          <div class="downloads">
+            <div class="download-card">
+              <h3>Mac App Store</h3>
+              <p>
+                <span data-lang="en">Install and update through the App Store.</span>
+                <span data-lang="ja">App Store からインストール・更新します。</span>
+              </p>
+              <!-- 仮のリンク: App Store Connect の Apple ID が決まったら https://apps.apple.com/app/id{Apple ID} に差し替える（#180）。 -->
+              <a class="button primary" href="https://apps.apple.com/">
+                <span data-lang="en">Mac App Store</span
+                ><span data-lang="ja">Mac App Store で入手</span>
+              </a>
+            </div>
+            <div class="download-card">
+              <h3>macOS</h3>
+              <p>
+                <span data-lang="en">Installer (<code>.pkg</code>) from GitHub Releases.</span>
+                <span data-lang="ja">GitHub Releases のインストーラー（<code>.pkg</code>）。</span>
+              </p>
+              <!-- GitHub Releases の最新版。#222 のあとに Rust 版の .pkg を指すか確かめる。 -->
+              <a class="button primary" href="https://github.com/pkshimizu/tell/releases/latest">
+                <span data-lang="en">Download for macOS</span
+                ><span data-lang="ja">macOS 版をダウンロード</span>
+              </a>
+            </div>
+            <div class="download-card">
+              <h3>Windows</h3>
+              <p>
+                <span data-lang="en">Installer (<code>Setup.exe</code>) from GitHub Releases.</span>
+                <span data-lang="ja"
+                  >GitHub Releases のインストーラー（<code>Setup.exe</code>）。</span
+                >
+              </p>
+              <!-- GitHub Releases の最新版。#222 のあとに Rust 版の Setup.exe を指すか確かめる。 -->
+              <a class="button primary" href="https://github.com/pkshimizu/tell/releases/latest">
+                <span data-lang="en">Download for Windows</span
+                ><span data-lang="ja">Windows 版をダウンロード</span>
+              </a>
+            </div>
+          </div>
+
+          <h3 class="requirements-title">
+            <span data-lang="en">System requirements</span><span data-lang="ja">動作要件</span>
+          </h3>
+          <ul class="requirements">
+            <li>
+              <span data-lang="en">macOS 11 Big Sur or later (Apple silicon and Intel)</span>
+              <span data-lang="ja">macOS 11 Big Sur 以降（Apple シリコン・Intel）</span>
+            </li>
+            <li>
+              <span data-lang="en">Windows 10 or 11 (64-bit, x64)</span>
+              <span data-lang="ja">Windows 10 / 11（64 ビット、x64）</span>
+            </li>
+            <li>
+              <span data-lang="en">A GitHub account and a Personal Access Token</span>
+              <span data-lang="ja">GitHub のアカウントと Personal Access Token</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="support" class="section alt">
+        <div class="container">
+          <h2><span data-lang="en">Support</span><span data-lang="ja">サポート</span></h2>
+          <p>
+            <span data-lang="en"
+              >Questions, bug reports, and feature requests are welcome on GitHub Issues.</span
+            >
+            <span data-lang="ja"
+              >質問・不具合の報告・機能の要望は、GitHub Issues で受け付けています。</span
+            >
+          </p>
+          <p>
+            <a class="button" href="https://github.com/pkshimizu/tell/issues">GitHub Issues</a>
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <nav class="footer-links" aria-label="Footer">
+          <a href="privacy.html"
+            ><span data-lang="en">Privacy Policy</span
+            ><span data-lang="ja">プライバシーポリシー</span></a
+          >
+          <a href="https://github.com/pkshimizu/tell">GitHub</a>
+          <a href="https://github.com/pkshimizu/tell/issues">Issues</a>
+        </nav>
+        <p class="copyright">&copy; noncore.net</p>
+      </div>
+    </footer>
+  </body>
+</html>
