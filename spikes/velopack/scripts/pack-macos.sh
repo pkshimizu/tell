@@ -130,7 +130,7 @@ PACK_ARGS=(
 if [ -n "${APPLE_SIGN_APP_IDENTITY:-}" ]; then
   echo "==> .app を署名する（${APPLE_SIGN_APP_IDENTITY}）"
   # 指定しないと vpk は .NET 向けの既定の entitlements（JIT などを許す）を使うため、空のものを渡す。
-  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/entitlements.plist")
+  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/tell.entitlements")
 else
   echo "::warning::APPLE_SIGN_APP_IDENTITY が無いため、.app は署名しません"
 fi
