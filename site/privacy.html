@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>Privacy Policy — tell</title>
+    <title data-text-ja="プライバシーポリシー — tell">Privacy Policy — tell</title>
     <link rel="icon" type="image/png" href="images/icon.png" />
     <link rel="stylesheet" href="style.css" />
     <script src="app.js"></script>
@@ -55,11 +55,24 @@
           </ul>
 
           <h2>Network communication</h2>
-          <p>
-            tell communicates only with the GitHub API, using your Personal Access Token, to
-            retrieve the information shown in the app. Your use of GitHub is subject to GitHub's own
-            privacy policy.
-          </p>
+          <p>tell communicates only with GitHub, for the following purposes:</p>
+          <ul>
+            <li>
+              <strong>GitHub API</strong> (<code>api.github.com</code>): to retrieve the information
+              shown in the app, such as repositories and pull requests. Your Personal Access Token
+              is sent only to the GitHub API.
+            </li>
+            <li>
+              <strong>Avatar images</strong> (<code>avatars.githubusercontent.com</code>): to show
+              the avatars of users. Your Personal Access Token is not sent.
+            </li>
+            <li>
+              <strong>GitHub Releases</strong>: to check for and download app updates. Your Personal
+              Access Token is not sent. The Mac App Store version does not do this; its updates are
+              delivered by the App Store.
+            </li>
+          </ul>
+          <p>Your use of GitHub is subject to GitHub's own privacy policy.</p>
 
           <h2>Contact</h2>
           <p>
@@ -93,11 +106,25 @@
           </ul>
 
           <h2>通信先</h2>
-          <p>
-            tell が通信するのは GitHub の API だけです。アプリに表示する情報を、利用者の Personal
-            Access Token を使って取得します。GitHub の利用には、GitHub
-            のプライバシーポリシーが適用されます。
-          </p>
+          <p>tell が通信するのは GitHub だけです。通信の目的は次の 3 つです。</p>
+          <ul>
+            <li>
+              <strong>GitHub の API</strong>（<code>api.github.com</code>）:
+              リポジトリ・プルリクエストなど、アプリに表示する情報を取得します。利用者の Personal
+              Access Token を送るのは、GitHub の API だけです。
+            </li>
+            <li>
+              <strong>アバターの画像</strong>（<code>avatars.githubusercontent.com</code>）:
+              ユーザーのアバターを表示するために取得します。Personal Access Token は送りません。
+            </li>
+            <li>
+              <strong>GitHub Releases</strong>:
+              アプリのアップデートを確認し、ダウンロードします。Personal Access Token
+              は送りません。Mac App Store 版はこの通信を行わず、アップデートは App Store
+              が行います。
+            </li>
+          </ul>
+          <p>GitHub の利用には、GitHub のプライバシーポリシーが適用されます。</p>
 
           <h2>お問い合わせ</h2>
           <p>
