@@ -126,6 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Rc::clone(&shared_settings),
         Arc::new(KeyringStore),
         runtime.handle(),
+        // 設定の画面で PAT を更新したら、PR の一覧をすぐに取り直す
+        pull_requests::refetch_after_token_update,
     );
     pull_requests::install(
         &ui,

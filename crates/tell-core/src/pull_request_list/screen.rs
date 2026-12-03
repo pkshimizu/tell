@@ -204,6 +204,13 @@ impl PullRequestScreen {
         self.start_fetch()
     }
 
+    /// PAT を更新した（設定の画面・トークンの更新のダイアログ）。古い PAT による認証エラーを次の
+    /// 自動更新まで残さないよう、リポジトリがあれば手動の取得を始めて番号を返す（呼び出し側が取りに
+    /// いく）。リポジトリが無ければ取りにいかない（`None`）。
+    pub fn start_fetch_after_token_update(&mut self) -> Option<FetchTicket> {
+        self.has_repositories().then(|| self.start_manual_fetch())
+    }
+
     /// 1 秒たった。自動で取得する時刻になり、リポジトリがあれば `true` を返す。
     pub fn tick(&mut self) -> bool {
         self.reload.tick() && self.has_repositories()
@@ -458,6 +465,39 @@ mod tests {
         assert_eq!(screen.reload().elapsed_seconds(), 0);
         assert!((0..59).all(|_| !screen.tick()));
         assert!(screen.tick());
+    }
+
+    #[test]
+    fn token_update_fetches_again_and_restarts_the_count() {
+        let mut settings = settings_with(&["app"]);
+        settings.pull_requests.reload_interval = ReloadInterval::One;
+        let mut screen = PullRequestScreen::new(&settings);
+        for _ in 0..50 {
+            screen.tick();
+        }
+        let ticket = screen.start_fetch_after_token_update();
+        assert!(ticket.is_some());
+        assert!(screen.is_fetching());
+        assert_eq!(screen.reload().elapsed_seconds(), 0);
+        // 始めた取得の結果を使う
+        let results: Results = vec![("id-me", Ok(vec![mine("1")]))];
+        assert_eq!(screen.finish_fetch(ticket.unwrap(), results, 1), None);
+        assert_eq!(screen_ids(&screen), ["1"]);
+    }
+
+    #[test]
+    fn token_update_does_not_fetch_without_repositories() {
+        let mut settings = settings_with(&[]);
+        settings.pull_requests.reload_interval = ReloadInterval::One;
+        let mut screen = PullRequestScreen::new(&settings);
+        for _ in 0..30 {
+            screen.tick();
+        }
+        assert_eq!(screen.start_fetch_after_token_update(), None);
+        assert!(!screen.is_fetching());
+        // 取りにいかないので、数えも続ける
+        assert_eq!(screen.reload().elapsed_seconds(), 30);
+        assert_eq!(screen.content(&screen.groups()), Content::NoRepositories);
     }
 
     // --- 設定 ---
