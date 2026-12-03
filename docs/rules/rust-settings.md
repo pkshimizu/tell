@@ -19,7 +19,9 @@ major の指摘になり、`SharedSettings` に寄せて直した。同じ誤り
 - 画面や機能ごとに `Settings` の写しを持ち続けない。`SettingsStore` を持たない・`SettingsStore::save`
   を呼ばない。設定を表す別の型（`AppSettings` など）を作って保存しない。
 - 例外は、`SharedSettings` を作る前の起動の処理（`SettingsStore::load` での読み込みと復旧、
-  `migration.rs` での Electron 版の設定の取り込み）だけ。
+  `migration.rs` での Electron 版の設定の取り込み）と、テストでファイルを用意したり保存された内容を
+  確かめたりするとき（`SettingsStore::new(dir).load()` / `save()` を直接使う。`settings_actions.rs` の
+  `saved`、`window_state.rs` の `load`・`write_other_items` など）だけ。
 - 画面のスレッドだけで使う（`Rc` と `RefCell` で持っている）。別スレッドの処理から直接触らず、結果を
   画面のスレッドに戻してから読み書きする。
 - 知らせの処理（`subscribe`）や長く生きるクロージャから参照するときは、循環参照にならないよう
@@ -29,7 +31,8 @@ major の指摘になり、`SharedSettings` に寄せて直した。同じ誤り
 
 - 一部だけ読むときは `read(|settings| ...)` を使う。全体の写しが要るときだけ `get()` を使う。
 - `get()` で得た写しは、その場で使い捨てる。フィールドに持ち続けて、あとで書き戻さない。
-- `read` のクロージャの中で `update` / `try_update` を呼ばない（借用が重なって panic する）。
+- `read` のクロージャの中で `update` / `try_update` を呼ばない（値が変わると、`read` の借用が残ったまま `borrow_mut` するので panic する。値が
+  変わらなければ panic しないが、それで大丈夫と判断しない）。
 
 ## 変えるとき
 
@@ -50,8 +53,9 @@ major の指摘になり、`SharedSettings` に寄せて直した。同じ誤り
 - 保存できないと困る変更（アカウントの登録など）は、保存できなかったら変更を取り消す
   （`settings_actions::register_account` を参照）。
 - 利用者の操作でない変更（ウィンドウを閉じるときのウィンドウの状態の保存など、知らせても見られない
-  もの）は、ログに残すだけでよい。保存の失敗は `SharedSettings` がログに残すので、呼ぶ側で重ねて
-  残さなくてよい。
+  もの）は、ログに残すだけでよい。`Failed` は `SharedSettings` が error でログに残すので、呼ぶ側で
+  重ねて残さなくてよい。`Skipped` は `SharedSettings` では debug でしか残らないので、残したいときは
+  呼ぶ側で warn にする（`window_state::store_state` を参照）。
 
 ## ほかの画面の変更に追従する
 
