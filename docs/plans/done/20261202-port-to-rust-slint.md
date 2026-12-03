@@ -279,7 +279,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 | #189  | 新アイコン（ベル）                                   | **書き換え**       | デザイン（`design/app-icon.pen` と 1024px の書き出し 2 枚）はそのまま。生成するものを、macOS の `.icns`（`.app` と `vpk pack --icon`）、Windows の `.ico`（実行ファイルのリソースと `vpk pack --icon`）、Slint のウィンドウのアイコン（PNG）に変える。`electron-builder.base.yml` の変更はなくす。                                                                                         |
 | #180  | MAS 向けのビルド設定                                 | **書き換え**       | electron-builder の代わりに、`mas` のフィーチャー（Velopack を外す）でビルドする。App Sandbox の entitlements（`app-sandbox` と `network.client`）、Info.plist の項目（`LSApplicationCategoryType`、`ITSAppUsesNonExemptEncryption`）、Provisioning Profile の埋め込み。`package.json` の `author` / `homepage` の修正は、`Cargo.toml` の `authors` / `homepage` に移す。                  |
 | #181  | Apple Developer / App Store Connect の準備（手作業） | **ほぼそのまま**   | 必要なもの（App Sandbox、Apple Distribution と Mac Installer Distribution の証明書、Provisioning Profile、App レコード、API キー、Secrets）は変わらない。Electron に関する記述だけ直す。                                                                                                                                                                                                   |
-| #182  | LP（tell.noncore.net）                               | **小さく書き換え** | 構成はそのまま。ダウンロードの欄を Mac App Store / macOS の `.pkg` / Windows の `Setup.exe` にする。プライバシーポリシーには、PAT を OS の資格情報の保存場所に置くことを書く（AI の機能を入れたら、送信先も追記する）。                                                                                                                                                                    |
+| #182  | LP（tell.noncore.net）                               | **小さく書き換え** | 構成はそのまま。ダウンロードの欄を Mac App Store / macOS の `.pkg` / Windows の `Setup.exe` にする。macOS は `.pkg` を先に案内し、ポータブル版（ZIP）も案内する。Slint のライセンスの表示として「Made with Slint」のバッジを置く（#211）。プライバシーポリシーには、PAT を OS の資格情報の保存場所に置くことを書く（AI の機能を入れたら、送信先も追記する）。                              |
 | #183  | Release workflow に MAS のジョブを追加               | **書き換え**       | `cargo build`（`--features mas`、Universal）→ `.app` を組み立てる → sandbox の entitlements で `codesign` → `productbuild` で `.pkg` → 検証（`pkgutil --check-signature`、Universal、`codesign --verify`、sandbox が true、`CFBundleVersion`）→ `xcrun altool` でアップロード。ビルドの準備は、ステップ 10 の macOS のジョブと共通にする。                                                 |
 | #184  | ドキュメント・検証リリース・審査提出                 | **書き換え**       | 中身はそのままで、electron-builder を上の手順に置き換える。README の注記に、App Store 版は Sandbox のため Electron 版の設定を取り込めないこと、同じ bundle ID なので Velopack 版と同じ Mac には入れられないことを足す。                                                                                                                                                                    |
 | #76   | Windows のコード署名                                 | **書き換え**       | electron-builder の代わりに、`vpk pack` の署名のオプション（`--signParams` で signtool、または Azure Trusted Signing）で `Setup.exe` とアプリの実行ファイルに署名する。証明書の選び方（EV / OV / Azure Trusted Signing）の検討はそのまま。                                                                                                                                                 |
@@ -486,6 +486,9 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
   ダーク、アカウント 2 つ、認証エラー、レート制限、PR が無い、リポジトリが未登録、スタックした PR）。
 - テスト用の Release で、Electron 版（v0.2.x）からの入れ替わりと設定の取り込みを、両方の OS で
   確かめる。続けて、Rust 版から次の Rust 版への Velopack の更新を確かめる。
+- 切り替えのリリースまでに、README に Slint の「Made with Slint」のバッジを置き（Slint のライセンスの
+  表示。#211 で決めた）、macOS のダウンロードの案内を `.pkg` を先に、ポータブル版（ZIP）も並べる形に
+  直す。Rust 版を配る最初のリリースなので、ステップ 12 の書き直しを待たない。
 - 本番の切り替えのリリース（0.3.0）。
 
 ### 12. 後片付けとドキュメント
@@ -508,8 +511,8 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 
 ### B-2. 移植と並行して進められるもの
 
-- #181（Apple 側の準備。手作業）。あわせて、ステップ 10 で要る Developer ID Installer の証明書も
-  用意し、Secrets に入れる。
+- #181（Apple 側の準備。手作業）。ステップ 10 で要る Developer ID Installer の証明書は、#211 で
+  用意して登録した（`CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD`）。
 - #182（LP）: 構成は Rust 版に依存しない。ダウンロードのリンクとスクリーンショットは、切り替えの
   リリースのあとに差し替える。
 - #189（新アイコン）のデザインの作業。組み込みはステップ 1 のあと。
@@ -545,7 +548,8 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
     CONTRIBUTING に書く。
   - **インストール先と形式が変わる**: macOS は DMG から `.pkg` に、Windows はインストール先が変わる。
     README と LP で案内し、ブリッジで古い版を消す。
-  - **Velopack の署名に要る証明書が増える**: Developer ID Installer の証明書を B-2 で用意する。
+  - **Velopack の署名に要る証明書が増える**: Developer ID Installer の証明書は、#211 で用意して
+    登録した（`CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD`）。
   - **2 つのコードを持つ期間の負担**: 移植の間、Electron 版には不具合の修正だけを入れる。
   - **書き換える前の Issue に Electron 版で着手される**: B-1 をパート A の前に済ませる。書き換える
     までは、`/za:fix-issue` や `server:loop` に拾われないよう ToDo に移さない。
