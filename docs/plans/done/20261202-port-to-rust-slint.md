@@ -7,8 +7,9 @@
 
 Electron + React で作った tell を、Rust と Slint で作り直す。画面は macOS と Windows で共通にし、
 両方を同じリリースで出す。**今の機能をそのまま移す**ことを目的とし、移植の間は機能を足さない。
-既存ユーザーの設定（GitHub アカウント・PAT・監視リポジトリ・表示設定）を引き継ぎ、Electron 版から
-アプリ内アップデートで移れるようにする。以後の自動更新は Velopack で行う。
+既存ユーザーの設定（GitHub アカウント・PAT・監視リポジトリ・表示設定）を引き継ぐ（Electron 版から
+アプリ内アップデートで移すブリッジは、移行する利用者がいないので行わない。#209）。Rust 版の自動更新は
+Velopack で行う。
 
 あわせて、ボード「Tell」の Backlog に残っている Issue（13 件）を Rust + Slint を前提にした内容に
 書き換える。移植（パート A）が終わったら、書き換えた Issue を進める（パート B）。パート A の作りは、
@@ -253,6 +254,10 @@ Electron + React で作った tell を、Rust と Slint で作り直す。画面
 **行わない（#209 で決めた）。** Electron 版から Rust 版へ移る利用者がいないため。切り替えのリリースには
 Electron 版が読む `latest-mac.yml` / `latest.yml` を置かず、ブリッジ用インストーラーも作らない。
 Electron 版を使っていた人がいても、Rust 版を手で入れ直してもらう（v0.1.0 以前の利用者と同じ扱い）。
+README では「Electron 版をアンインストールして（設定フォルダは残る）、Rust 版を入れる」よう案内する。
+Windows ではインストール先が違う（Electron 版は `%LocalAppData%\Programs\tell`、Rust 版は
+`%LocalAppData%\tell`）ので、消さないと両方が残る。また、Electron 版は 0.3.0 以降の Release に
+`latest.yml` / `latest-mac.yml` が無いため、更新の確認に失敗し続ける。
 
 当初は、Electron 版のアプリ内アップデート（macOS は Squirrel.Mac、Windows は NSIS のインストーラー）で
 Rust 版に入れ替える計画だった。Electron 版の設定の取り込み（#215 で作った）は、そのまま残す。
@@ -471,7 +476,9 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
 
 - 「移植する機能の一覧」を上から順に、Electron 版と並べて確かめる（macOS と Windows、ライト /
   ダーク、アカウント 2 つ、認証エラー、レート制限、PR が無い、リポジトリが未登録、スタックした PR）。
-- Electron 版の設定がある状態で Rust 版を入れ、設定の取り込みを両方の OS で確かめる。続けて、
+- Electron 版の設定がある状態で Rust 版を入れ、設定の取り込みを両方の OS で確かめる。Electron 版を
+  アンインストールしたあとでも、設定フォルダ（Windows では `%APPDATA%\tell`）が残り、取り込めることも
+  確かめる。続けて、
   テスト用の Release で、Rust 版から次の Rust 版への Velopack の更新を確かめる。
 - 切り替えのリリースまでに、README に Slint の「Made with Slint」のバッジを置き（Slint のライセンスの
   表示。#211 で決めた）、macOS のダウンロードの案内を `.pkg` を先に、ポータブル版（ZIP）も並べる形に
@@ -532,7 +539,7 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
     リリース版は同じ証明書で署名するので出ない。ローカルの開発ビルドでは出ることがあるので、
     CONTRIBUTING に書く。
   - **インストール先と形式が変わる**: macOS は DMG から `.pkg` に、Windows はインストール先が変わる。
-    README と LP で案内する。
+    README と LP で案内する（Electron 版を消してから Rust 版を入れる。「Electron 版からの移行」の節）。
   - **Velopack の署名に要る証明書が増える**: Developer ID Installer の証明書は、#211 で用意して
     登録した（`CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD`）。
   - **2 つのコードを持つ期間の負担**: 移植の間、Electron 版には不具合の修正だけを入れる。
