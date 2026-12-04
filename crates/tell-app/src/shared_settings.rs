@@ -73,6 +73,11 @@ impl SharedSettings {
         self.settings.borrow().clone()
     }
 
+    /// 保存先の `settings.json` の場所。設定フォルダが分からなければ `None`。
+    pub fn settings_path(&self) -> Option<std::path::PathBuf> {
+        self.store.as_ref().map(|store| store.path().to_path_buf())
+    }
+
     /// 今の値を読む（写さずに一部だけ読む）。`read` の中で `update` を呼ばない。
     pub fn read<R>(&self, read: impl FnOnce(&Settings) -> R) -> R {
         read(&self.settings.borrow())
@@ -156,6 +161,19 @@ mod tests {
     fn saved(dir: &std::path::Path) -> Settings {
         let mut store = SettingsStore::new(dir);
         store.load().0
+    }
+
+    #[test]
+    fn tells_where_settings_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            shared_in(dir.path()).settings_path(),
+            Some(dir.path().join(SETTINGS_FILE))
+        );
+        assert_eq!(
+            SharedSettings::new(Settings::default(), None).settings_path(),
+            None
+        );
     }
 
     #[test]

@@ -4,9 +4,12 @@
 # 使い方:
 #   packaging/macos/build-app.sh            # リリースのビルドで target/macos/tell.app を作る
 #   PROFILE=dev packaging/macos/build-app.sh  # 開発のビルドで作る（CI で使う。速い）
+#   UNIVERSAL=1 packaging/macos/build-app.sh  # arm64 と x86_64 でビルドし、lipo で Universal にする
+#                                             # （リリースで使う。rustup target add で 2 つのターゲットを入れておく）
 #
 # 版は Cargo.toml の [workspace.package] の version から取る。
-# Universal にする・署名する・Velopack で包むのは、配布の Issue（#218 など）で足す。
+# アプリの更新の取得元は、ビルドのときの環境変数 TELL_UPDATE_REPO（owner/name）で替えられる。
+# 署名と Velopack で包むのは packaging/macos/pack.sh で行う。
 set -euo pipefail
 
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -38,13 +41,37 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
   exit 1
 fi
 
-echo "==> ビルド（${PROFILE}、版 ${VERSION}）"
-cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --locked --profile "$PROFILE" -p tell-app
+UNIVERSAL_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
+
+if [ "${UNIVERSAL:-}" = 1 ]; then
+  echo "==> ビルド（${PROFILE}、版 ${VERSION}、${UNIVERSAL_TARGETS[*]}）"
+  for target in "${UNIVERSAL_TARGETS[@]}"; do
+    cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --locked --profile "$PROFILE" -p tell-app --target "$target"
+  done
+else
+  echo "==> ビルド（${PROFILE}、版 ${VERSION}）"
+  cargo build --manifest-path "$REPO_ROOT/Cargo.toml" --locked --profile "$PROFILE" -p tell-app
+fi
 
 echo "==> .app の組み立て（${APP_DIR}）"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$TARGET_DIR/$PROFILE_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
+if [ "${UNIVERSAL:-}" = 1 ]; then
+  BINARIES=()
+  for target in "${UNIVERSAL_TARGETS[@]}"; do
+    BINARIES+=("$TARGET_DIR/$target/$PROFILE_DIR/$APP_NAME")
+  done
+  lipo -create "${BINARIES[@]}" -output "$APP_DIR/Contents/MacOS/$APP_NAME"
+  ARCHS="$(lipo -archs "$APP_DIR/Contents/MacOS/$APP_NAME")"
+  for arch in x86_64 arm64; do
+    if [[ " $ARCHS " != *" $arch "* ]]; then
+      echo "error: Universal の実行ファイルに $arch がありません: $ARCHS" >&2
+      exit 1
+    fi
+  done
+else
+  cp "$TARGET_DIR/$PROFILE_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
+fi
 cp "$REPO_ROOT/assets/icon.icns" "$APP_DIR/Contents/Resources/icon.icns"
 sed -e "s/@VERSION@/$VERSION/g" \
   -e "s/@APP_NAME@/$APP_NAME/g" \

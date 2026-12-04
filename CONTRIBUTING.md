@@ -74,8 +74,8 @@ $ npm run build:mac
 ```
 
 Local builds do not embed the update configuration, so they never receive in-app updates.
-Release builds use a dedicated configuration that produces the signed and notarized macOS
-DMG/ZIP, the Windows installer and the update files. See [Build configuration](#build-configuration).
+Releases no longer ship the Electron version: the Release workflow builds the Rust + Slint version
+(see [Release Process](#release-process)).
 
 ### Build Without Packaging (for testing)
 
@@ -91,16 +91,15 @@ electron-builder settings are split into three files:
 | ------------------------------ | ------------------------------------------------------------------------------ |
 | `electron-builder.base.yml`    | Shared settings (app ID, files, icons, NSIS installer, GitHub `publish`)       |
 | `electron-builder.yml`         | Local build: unsigned Universal ZIP, `publish: null` (no update configuration) |
-| `electron-builder.release.yml` | CI release build: signed and notarized DMG and ZIP; also used for Windows      |
+| `electron-builder.release.yml` | Former CI release build (no longer used by the Release workflow; #223)         |
 
 The latter two `extends` the base file. `mac.target` is intentionally declared in each
 derived file instead of the base one, because `extends` concatenates arrays — putting it
 in the base would produce both a ZIP and a DMG. For the same reason `publish` is a mapping,
 not an array.
 
-The release asset file names are defined once in `.github/scripts/release-state.mjs`
-(`releaseAssets`). If you change an `artifactName`, update it as well; the tests in
-`.github/scripts/release-state.test.mjs` fail when the two disagree.
+The release asset file names of the Rust + Slint version are defined once in
+`.github/scripts/release-state.mjs` (`releaseAssets`); see [Release Artifacts](#release-artifacts).
 
 ## Rust + Slint 版（移植中）
 
@@ -119,7 +118,7 @@ workspace で、ここには入らない。
 ### 構成
 
 ```
-Cargo.toml              # workspace。版は [workspace.package] の version（#221 で版の正をここに移す）
+Cargo.toml              # workspace。版は [workspace.package] の version（リリースの版の正）
 rust-toolchain.toml     # Rust の版
 crates/
 ├── tell-core/          # UI にも通信にも依存しないロジック（テストはここに厚く書く）
@@ -133,7 +132,8 @@ ui/
 ├── screens/            # 画面（components/ の部品と theme.slint だけを使う）
 └── translations/       # 翻訳の .po（#132。置くと build.rs が組み込む）
 assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
-packaging/macos/        # .app の組み立て
+packaging/macos/        # .app の組み立て（build-app.sh）と Velopack のパッケージ作り（pack.sh）
+packaging/windows/      # Velopack のパッケージ作り（pack.ps1）
 ```
 
 設定とログのフォルダ（`crates/tell-core/src/app_dirs.rs`）:
@@ -162,8 +162,9 @@ Electron 版の設定フォルダ（`tell/`）とは分けている。
 ### 動かす・確かめる
 
 ```bash
-# ウィンドウが開く。開発のビルドでは、サイドバーの Debug（虫のアイコン）に共通の部品の見本があり、
-# テーマを切り替えてライト / ダークの見た目を確かめられる
+# ウィンドウが開く。開発のビルドでは、サイドバーの Debug（虫のアイコン。Cmd/Ctrl+Shift+D でも開く）に
+# Debug Store ビューア（settings.json の中身。秘密の値は伏せる。設定フォルダを開ける）と共通の部品の
+# 見本があり、テーマを切り替えてライト / ダークの見た目を確かめられる
 # 起動時に設定とログのフォルダをログに出す
 # 注意: Electron 版の設定があると取り込む（PAT は Keychain / 資格情報マネージャーに置く）
 $ cargo run
@@ -187,8 +188,47 @@ $ open target/macos/tell.app
 ```
 
 Info.plist は `packaging/macos/Info.plist.in` から作り、bundle ID は `net.noncore.tell`、版は
-`Cargo.toml` の `[workspace.package]` の version を入れる。Universal にする・署名する・Velopack で包む
-のは配布の Issue で足す。
+`Cargo.toml` の `[workspace.package]` の version を入れる。`UNIVERSAL=1` を付けると、arm64 と x86_64 で
+ビルドして `lipo` で Universal にする（リリースと同じ。`rustup target add aarch64-apple-darwin
+x86_64-apple-darwin` で 2 つのターゲットを入れておく）。
+
+### Velopack のパッケージを手元で作る
+
+リリースと同じパッケージを、署名なしで作れる。要るもの: .NET 8 SDK と `vpk`（`velopack` クレートと
+同じ版。`release.yml` の `VPK_VERSION`）。
+
+```bash
+$ dotnet tool install --global vpk --version 1.2.161
+
+# macOS: target/velopack/osx/ にできる
+$ UNIVERSAL=1 packaging/macos/build-app.sh
+$ VERSION=0.3.0 packaging/macos/pack.sh
+
+# Windows（PowerShell）: target/velopack/win/ にできる
+> cargo build --release --locked -p tell-app --target x86_64-pc-windows-msvc
+> $env:VERSION = '0.3.0'; ./packaging/windows/pack.ps1
+```
+
+`VERSION` はアプリの版（`Cargo.toml`）と同じにする。`BASE_URL` に前の版の Release のダウンロードの URL
+（`https://github.com/{owner}/{repo}/releases/download/v{version}`）を渡すと、前の版のパッケージを取って
+きて差分（`*-delta.nupkg`）も作る。署名・公証の環境変数は各スクリプトの先頭のコメントにある。
+
+### アプリ内アップデート（Velopack）
+
+`crates/tell-app/src/updater.rs` が Velopack で更新する（#219）。Velopack を使うのはこのファイルだけ。
+
+- 更新するのは、Velopack でインストールしたリリースのビルドだけ。開発のビルド（`cargo run`）と、
+  Velopack でインストールしていないもの（`target/release/tell` を直接動かしたときなど）は更新せず、
+  設定の画面のアップデートのカードに理由を出す
+- 更新は `https://github.com/pkshimizu/tell/releases/latest/download/` から取る。テスト用の Release で
+  確かめるときは、ビルドのときに `TELL_UPDATE_REPO=owner/name` を指定すると、そのリポジトリから取る
+- Cargo のフィーチャー: `velopack`（既定）で Velopack を入れる。Mac App Store 版（#180）は
+  `--no-default-features --features mas` でビルドし、Velopack を入れない（`--features mas` だけでは、
+  既定の `velopack` と重なるのでビルドをエラーにしている）
+
+```bash
+$ cargo clippy -p tell-app --all-targets --no-default-features --features mas -- -D warnings
+```
 
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。
@@ -266,15 +306,18 @@ the tag, the GitHub Release and the uploads are created automatically.
   request with `GITHUB_TOKEN`). This also lets workflows _approve_ pull requests, so keep the default
   workflow permissions read-only and grant `pull-requests: write` only to Prepare Release.
 - The `release` label must exist (it excludes release pull requests from the release notes).
-- macOS signing secrets: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
-  `APPLE_TEAM_ID`.
+- macOS signing secrets: `CSC_LINK` / `CSC_KEY_PASSWORD` (Developer ID Application, `.p12` in
+  base64), `CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD` (Developer ID Installer, for the
+  `.pkg`), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (notarization). The Release
+  workflow fails when any of them is missing. Windows is not code-signed yet
+  ([#76](https://github.com/pkshimizu/tell/issues/76)).
 
 ### Release Steps
 
 1. **Prepare the release pull request**: **Actions → Prepare Release → Run workflow** on `main`,
-   choosing `patch`, `minor` or `major`. The workflow bumps `package.json` / `package-lock.json`,
-   sets the Rust version (`[workspace.package]` in `Cargo.toml` and the `tell-*` entries in
-   `Cargo.lock`) to the same value with `.github/scripts/cargo-version.mjs`, commits them
+   choosing `patch`, `minor` or `major`. The workflow bumps the release version
+   (`[workspace.package] version` in `Cargo.toml` and the `tell-*` entries in `Cargo.lock`) with
+   `.github/scripts/cargo-version.mjs bump`, commits them
    on a `release/v{version}` branch and opens a pull request labeled `release`, with a preview of
    the release notes. It refuses to run while the current version is not published yet, while
    another release pull request is open, or when the next version already has a release.
@@ -282,8 +325,10 @@ the tag, the GitHub Release and the uploads are created automatically.
    not run on the release pull request (see the notes below). The pull request only changes the
    version, so merge it with the administrator bypass. Merge release pull requests yourself: Tasuki
    does not merge them (`docs/CONTEXT.md`).
-3. **Wait for the Release workflow.** On the merge it creates a **draft** release `v{version}`,
-   builds Windows and macOS, verifies the artifacts (signature, notarization, update files),
+3. **Wait for the Release workflow.** On the merge (a change of the version in `Cargo.toml`) it
+   creates a **draft** release `v{version}`, builds Windows and macOS (Universal) with
+   `cargo build --release`, packages them with Velopack (`vpk pack`; macOS is signed and notarized),
+   verifies the artifacts (signature, notarization, Gatekeeper, Universal, version, update files),
    uploads them and then publishes the release. The release is marked as Latest only when it is
    the newest published version.
 
@@ -301,31 +346,43 @@ Notes:
   manually, the Release workflow still builds and uploads the artifacts.
 - **If the build fails**, fix it on `main` and run **Actions → Release → Run workflow** on `main`
   (`workflow_dispatch`). It moves the existing draft to the latest commit and rebuilds it.
+- **To try the build without releasing**, run **Actions → Release → Run workflow** with `dry_run`
+  checked, on any branch. It builds, signs, notarizes and verifies the packages for the version in
+  `Cargo.toml` and keeps them as the `macos-build` / `windows-build` artifacts, without touching
+  any release.
 - **To discard a failed draft**, delete it with `gh release delete v{version} --yes` (a draft has no
   git tag until it is published, so there is no tag to clean up). `main` still has the bumped version,
-  so merge a pull request that reverts `package.json` / `package-lock.json` / `Cargo.toml` /
-  `Cargo.lock` to the previous version before running Prepare Release again (the `check` CI fails
-  while the Cargo version differs from `package.json`; revert the Cargo files with
-  `node .github/scripts/cargo-version.mjs {previous version}`). To retry the same version, rebuild it instead (see above).
-- A `package.json` change that does not bump the version (e.g. a dependency update) does not start a
-  release.
+  so merge a pull request that reverts `Cargo.toml` / `Cargo.lock` to the previous version before
+  running Prepare Release again (`node .github/scripts/cargo-version.mjs {previous version}`). To
+  retry the same version, rebuild it instead (see above).
+- A `Cargo.toml` change that does not bump the version (e.g. a dependency update) does not start a
+  release. `package.json` is no longer the release version.
 
 ### Release Artifacts
 
-| Platform | Files                                                                           |
-| -------- | ------------------------------------------------------------------------------- |
-| Windows  | `tell-{version}-win-setup.exe` (x64), `*.exe.blockmap`, `latest.yml`            |
-| macOS    | `tell-{version}-universal-mac.dmg`, `*.zip`, `*.zip.blockmap`, `latest-mac.yml` |
+| Platform          | Installer            | Portable                | Update packages                                                   | Update info         |
+| ----------------- | -------------------- | ----------------------- | ----------------------------------------------------------------- | ------------------- |
+| Windows (x64)     | `tell-win-Setup.exe` | `tell-win-Portable.zip` | `tell-{version}-full.nupkg`, `tell-{version}-delta.nupkg`         | `releases.win.json` |
+| macOS (Universal) | `tell-osx-Setup.pkg` | `tell-osx-Portable.zip` | `tell-{version}-osx-full.nupkg`, `tell-{version}-osx-delta.nupkg` | `releases.osx.json` |
 
-The Windows installer, the macOS ZIP, the blockmaps and `latest*.yml` are used by the in-app updater
-(`electron-updater`); the update files are uploaded after the binaries they refer to. The DMG is for
-manual installation only.
+- The installers and the portable ZIPs are for manual installation (the README and the LP point to
+  the `.pkg` first on macOS). The `.pkg` is signed with Developer ID Installer and notarized; the
+  `.app` (in the `.pkg` and the portable ZIP) is signed with Developer ID Application and notarized.
+- The in-app updater (Velopack, `crates/tell-app/src/updater.rs`) reads `releases.{channel}.json`
+  and the packages from `https://github.com/{owner}/{repo}/releases/latest/download/`. The update
+  info files are uploaded after the packages they refer to.
+- Before packing, the workflow downloads the previous release's package (the newest published
+  release older than this one that has the update info) to build the delta package. A delta is
+  only built when such a release exists (not for the first Rust release); clients more than one
+  version behind fall back to the full package.
+- The app is built with `TELL_UPDATE_REPO` set to the repository the workflow runs in, so a build
+  made in a test repository takes its updates from that repository.
 
 Until the Windows installer is code-signed
-([#76](https://github.com/pkshimizu/tell/issues/76)), `electron-updater` checks it only against the
-sha512 in `latest.yml`. That file is in the same release, so the sha512 detects corruption but not
-tampering: write access to releases is effectively the ability to ship code to every Windows user.
-Keep repository write access and tokens tightly controlled.
+([#76](https://github.com/pkshimizu/tell/issues/76)), Velopack checks the packages only against the
+hashes in `releases.win.json`. That file is in the same release, so the hashes detect corruption
+but not tampering: write access to releases is effectively the ability to ship code to every
+Windows user. Keep repository write access and tokens tightly controlled.
 
 ### Release Notes
 
@@ -335,6 +392,7 @@ Release notes are generated from merged pull requests and grouped by label as co
 ### Version Management
 
 - Follow Semantic Versioning (`MAJOR.MINOR.PATCH`)
+- The release version is `[workspace.package] version` in `Cargo.toml`
 - Release tags format: `v{version}` (the legacy `release/v{version}` format is no longer used)
 - Prepare Release and the Release workflow require a new version to be newer than the latest
   published release (a manually published release is not checked)

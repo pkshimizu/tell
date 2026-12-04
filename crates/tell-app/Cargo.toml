@@ -37,6 +37,16 @@ tracing-subscriber.workspace = true
 chrono.workspace = true
 # 登録したアカウントの ID
 uuid.workspace = true
+# アプリ内アップデート（#219）。velopack のフィーチャーのときだけ入れる
+velopack = { workspace = true, optional = true }
+
+[features]
+default = ["velopack"]
+# Velopack でアプリ内アップデートを行う（updater.rs）
+velopack = ["dep:velopack"]
+# Mac App Store 版（#180）。更新は App Store が行うので、Updater は何もしない。
+# Velopack を入れないよう、`--no-default-features --features mas` でビルドする（両方を有効にするとエラー）
+mas = []
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -1,19 +1,22 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  CHANNELS,
   assetNames,
   assetsToDelete,
   branchExistsIn,
-  verifyUpdateInfo,
   compareVersions,
   flattenPages,
   latestPublished,
-  parseUpdateInfo,
+  packageBase,
+  parseDeltaPlatforms,
+  platformAssets,
   releaseAssets,
   resolveRelease,
   tagVersion,
   uploadOrder,
+  verifyBuiltAssets,
   verifyPrepare,
+  verifyUpdateInfo,
   verifyUpload
 } from './release-state.mjs'
 
@@ -183,10 +186,10 @@ describe('resolveRelease', () => {
       ).toThrow('Multiple releases')
     })
 
-    it('rejects an invalid package.json version', () => {
+    it('rejects an invalid Cargo.toml version', () => {
       expect(() =>
         resolveRelease({ mode: 'push', version: '0.2', previousVersion: null, releases: [] })
-      ).toThrow('Invalid package.json version')
+      ).toThrow('Invalid Cargo.toml version')
     })
   })
 
@@ -371,240 +374,308 @@ describe('verifyPrepare', () => {
 })
 
 describe('releaseAssets', () => {
-  it('lists the Windows installer, its blockmap and latest.yml', () => {
-    expect(releaseAssets('windows', '0.2.0')).toEqual({
-      main: 'tell-0.2.0-win-setup.exe',
-      binaries: ['tell-0.2.0-win-setup.exe', 'tell-0.2.0-win-setup.exe.blockmap'],
-      updateInfo: 'latest.yml'
+  it('lists the Windows Setup.exe, the portable ZIP, the full package and releases.win.json', () => {
+    expect(releaseAssets('windows', '0.3.0')).toEqual({
+      channel: 'win',
+      installer: 'tell-win-Setup.exe',
+      portable: 'tell-win-Portable.zip',
+      full: 'tell-0.3.0-full.nupkg',
+      delta: null,
+      binaries: ['tell-win-Setup.exe', 'tell-win-Portable.zip', 'tell-0.3.0-full.nupkg'],
+      updateInfo: 'releases.win.json',
+      buildInfo: 'assets.win.json'
     })
   })
 
-  it('lists the macOS DMG, the ZIP used for updates, its blockmap and latest-mac.yml', () => {
-    expect(releaseAssets('macos', '0.2.0')).toEqual({
-      main: 'tell-0.2.0-universal-mac.zip',
+  it('lists the macOS .pkg, the portable ZIP, the full package and releases.osx.json', () => {
+    expect(releaseAssets('macos', '0.3.0')).toEqual({
+      channel: 'osx',
+      installer: 'tell-osx-Setup.pkg',
+      portable: 'tell-osx-Portable.zip',
+      full: 'tell-0.3.0-osx-full.nupkg',
+      delta: null,
+      binaries: ['tell-osx-Setup.pkg', 'tell-osx-Portable.zip', 'tell-0.3.0-osx-full.nupkg'],
+      updateInfo: 'releases.osx.json',
+      buildInfo: 'assets.osx.json'
+    })
+  })
+
+  it('adds the delta package only when it is built', () => {
+    expect(releaseAssets('windows', '0.3.1', { delta: true }).binaries).toEqual([
+      'tell-win-Setup.exe',
+      'tell-win-Portable.zip',
+      'tell-0.3.1-full.nupkg',
+      'tell-0.3.1-delta.nupkg'
+    ])
+    expect(releaseAssets('macos', '0.3.1', { delta: true })).toMatchObject({
+      delta: 'tell-0.3.1-osx-delta.nupkg',
       binaries: [
-        'tell-0.2.0-universal-mac.dmg',
-        'tell-0.2.0-universal-mac.zip',
-        'tell-0.2.0-universal-mac.zip.blockmap'
-      ],
-      updateInfo: 'latest-mac.yml'
+        'tell-osx-Setup.pkg',
+        'tell-osx-Portable.zip',
+        'tell-0.3.1-osx-full.nupkg',
+        'tell-0.3.1-osx-delta.nupkg'
+      ]
     })
   })
 
   it('rejects unknown platforms and invalid versions', () => {
-    expect(() => releaseAssets('linux', '0.2.0')).toThrow('Unknown platform')
-    expect(() => releaseAssets('windows', '0.2')).toThrow('Invalid version')
+    expect(() => releaseAssets('linux', '0.3.0')).toThrow('Unknown platform')
+    expect(() => releaseAssets('windows', '0.3')).toThrow('Invalid version')
   })
 
-  // ファイル名は electron-builder の artifactName と releaseAssets の二重定義なので、
-  // 設定を変えたときのずれをリリース本番より前に検出する
-  describe('matches the electron-builder configs', () => {
-    function section(file, key) {
-      const text = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
-      const match = new RegExp(`^${key}:\\n((?:(?: .*)?\\n)*)`, 'm').exec(text)
-      if (!match) throw new Error(`Section ${key} is not in ${file}`)
-      return match[1]
-    }
-    function artifactName(file, key) {
-      const pattern = /^ {2}artifactName: (\S+)$/m.exec(section(file, key))?.[1]
-      return pattern?.replace('${name}', 'tell').replace('${version}', '0.2.0')
-    }
-    function targets(file, key) {
-      return [...section(file, key).matchAll(/- target: (\w+)/g)].map((match) => match[1])
-    }
-
-    it('builds the Windows installer that releaseAssets expects', () => {
-      expect(targets('electron-builder.base.yml', 'win')).toEqual(['nsis'])
-      expect(artifactName('electron-builder.base.yml', 'nsis')).toBe(
-        releaseAssets('windows', '0.2.0').main.replace(/exe$/, '${ext}')
-      )
-    })
-
-    it('builds the macOS DMG and ZIP that releaseAssets expects', () => {
-      const [dmg, zip] = releaseAssets('macos', '0.2.0').binaries
-      expect(targets('electron-builder.release.yml', 'mac')).toEqual(['dmg', 'zip'])
-      expect(artifactName('electron-builder.release.yml', 'dmg')).toBe(
-        dmg.replace(/dmg$/, '${ext}')
-      )
-      expect(artifactName('electron-builder.release.yml', 'mac')).toBe(
-        zip.replace(/zip$/, '${ext}')
-      )
-    })
+  // チャンネルはアプリ（velopack クレート）の既定と同じでなければ、アプリが更新情報を見つけられない
+  it('uses the default Velopack channels of the app', () => {
+    expect(CHANNELS).toEqual({ windows: 'win', macos: 'osx' })
   })
 })
 
-describe('parseUpdateInfo', () => {
-  const text = [
-    'version: 0.2.0',
-    'files:',
-    '  - url: tell-0.2.0-universal-mac.zip',
-    '    sha512: ZIPHASH==',
-    '    size: 200',
-    '  - url: tell-0.2.0-universal-mac.dmg',
-    '    sha512: DMGHASH==',
-    '    size: 300',
-    'path: tell-0.2.0-universal-mac.zip',
-    'sha512: ZIPHASH==',
-    "releaseDate: '2026-10-03T09:57:51.716Z'"
-  ]
+describe('parseDeltaPlatforms', () => {
+  it('reads a space-separated list', () => {
+    expect(parseDeltaPlatforms('windows macos')).toEqual(['windows', 'macos'])
+    expect(parseDeltaPlatforms(' macos ')).toEqual(['macos'])
+  })
 
-  it('reads the top-level keys and every files entry', () => {
-    expect(parseUpdateInfo(text.join('\n'))).toEqual({
-      version: '0.2.0',
-      path: 'tell-0.2.0-universal-mac.zip',
-      sha512: 'ZIPHASH==',
-      releaseDate: '2026-10-03T09:57:51.716Z',
-      files: [
-        { url: 'tell-0.2.0-universal-mac.zip', sha512: 'ZIPHASH==', size: '200' },
-        { url: 'tell-0.2.0-universal-mac.dmg', sha512: 'DMGHASH==', size: '300' }
-      ]
+  it('returns an empty list for an empty or missing value', () => {
+    expect(parseDeltaPlatforms('')).toEqual([])
+    expect(parseDeltaPlatforms(undefined)).toEqual([])
+  })
+
+  it('rejects unknown platforms', () => {
+    expect(() => parseDeltaPlatforms('windows linux')).toThrow('Unknown platform: linux')
+  })
+})
+
+describe('packageBase', () => {
+  function withFeeds(tag, names, options) {
+    return { ...release(tag, options), assets: names.map((name) => ({ name })) }
+  }
+
+  it('uses the newest published release older than the version', () => {
+    const releases = [
+      withFeeds('v0.3.0', ['releases.win.json', 'releases.osx.json']),
+      withFeeds('v0.3.1', ['releases.win.json', 'releases.osx.json']),
+      withFeeds('v0.3.2', ['releases.win.json', 'releases.osx.json'], { draft: true }),
+      withFeeds('v0.4.0', ['releases.win.json', 'releases.osx.json']),
+      withFeeds('nightly', ['releases.win.json', 'releases.osx.json'])
+    ]
+    expect(packageBase(releases, '0.3.2')).toEqual({
+      tag: 'v0.3.1',
+      deltaPlatforms: ['windows', 'macos']
     })
   })
 
-  it('does not mix keys of other top-level sections into files', () => {
-    const info = parseUpdateInfo(
-      [
-        'version: 0.2.0',
-        'files:',
-        '  - url: a.zip',
-        '    size: 1',
-        'other:',
-        '  - url: b.zip',
-        '    size: 2',
-        'empty:',
-        'path: a.zip'
-      ].join('\n')
-    )
-    expect(info.files).toEqual([{ url: 'a.zip', size: '1' }])
-    expect(info).not.toHaveProperty('empty')
-    expect(info.path).toBe('a.zip')
+  it('builds no delta from a release without Velopack feeds (the Electron releases)', () => {
+    const releases = [withFeeds('v0.2.2', ['latest.yml', 'latest-mac.yml'])]
+    expect(packageBase(releases, '0.3.0')).toEqual({ tag: 'v0.2.2', deltaPlatforms: [] })
   })
 
-  it('accepts CRLF line endings', () => {
-    expect(parseUpdateInfo(text.join('\r\n')).files).toHaveLength(2)
+  it('builds a delta only for the platforms whose feed exists', () => {
+    expect(packageBase([withFeeds('v0.3.0', ['releases.osx.json'])], '0.3.1')).toEqual({
+      tag: 'v0.3.0',
+      deltaPlatforms: ['macos']
+    })
+  })
+
+  it('treats a release without an assets list as having no feeds', () => {
+    expect(packageBase([release('v0.3.0')], '0.3.1')).toEqual({
+      tag: 'v0.3.0',
+      deltaPlatforms: []
+    })
+  })
+
+  it('returns no base when nothing older is published', () => {
+    expect(packageBase([], '0.3.0')).toEqual({ tag: null, deltaPlatforms: [] })
+    expect(packageBase([withFeeds('v0.3.0', ['releases.osx.json'])], '0.3.0').tag).toBeNull()
+  })
+
+  it('rejects an invalid version', () => {
+    expect(() => packageBase([], '0.3')).toThrow('Invalid version')
+  })
+})
+
+describe('verifyBuiltAssets', () => {
+  const assets = releaseAssets('macos', '0.3.1', { delta: true })
+  const built = [
+    { RelativeFileName: 'tell-osx-Setup.pkg', Type: 'Installer' },
+    { RelativeFileName: 'tell-osx-Portable.zip', Type: 'Portable' },
+    { RelativeFileName: 'tell-0.3.1-osx-full.nupkg', Type: 'Full' },
+    { RelativeFileName: 'tell-0.3.1-osx-delta.nupkg', Type: 'Delta' }
+  ]
+
+  it('passes when vpk built the expected packages, ignoring other kinds of files', () => {
+    expect(() =>
+      verifyBuiltAssets([...built, { RelativeFileName: 'RELEASES-osx', Type: 'Release' }], assets)
+    ).not.toThrow()
+  })
+
+  it('rejects a package whose name differs from releaseAssets', () => {
+    const renamed = built.map((asset) =>
+      asset.Type === 'Full' ? { ...asset, RelativeFileName: 'tell-0.3.1-full.nupkg' } : asset
+    )
+    expect(() => verifyBuiltAssets(renamed, assets)).toThrow('vpk built')
+  })
+
+  it('rejects a missing delta when one is expected', () => {
+    expect(() => verifyBuiltAssets(built.slice(0, 3), assets)).toThrow('vpk built')
+  })
+
+  it('rejects an unexpected delta', () => {
+    expect(() => verifyBuiltAssets(built, releaseAssets('macos', '0.3.1'))).toThrow('vpk built')
+  })
+
+  it('rejects a file that is not a list', () => {
+    expect(() => verifyBuiltAssets({}, assets)).toThrow('assets.osx.json is not a list')
   })
 })
 
 describe('verifyUpdateInfo', () => {
-  const main = 'tell-0.2.0-win-setup.exe'
-  const info = {
-    version: '0.2.0',
-    path: main,
-    sha512: 'HASH==',
-    files: [{ url: main, sha512: 'HASH==', size: '100' }]
-  }
-  const actualFiles = { [main]: { sha512: 'HASH==', size: 100 } }
+  const version = '0.3.1'
+  const assets = releaseAssets('windows', version, { delta: true })
+  const full = { sha1: 'aa11', sha256: 'bb22', size: 100 }
+  const delta = { sha1: 'cc33', sha256: 'dd44', size: 10 }
+  const actualFiles = { [assets.full]: full, [assets.delta]: delta }
 
-  it('passes when the version, path and contents match', () => {
-    expect(() => verifyUpdateInfo(info, { version: '0.2.0', main, actualFiles })).not.toThrow()
-  })
-
-  it('rejects another version', () => {
-    expect(() => verifyUpdateInfo(info, { version: '0.2.1', main, actualFiles })).toThrow(
-      'does not match 0.2.1'
-    )
-  })
-
-  it('rejects a path that is not the expected main file', () => {
-    expect(() =>
-      verifyUpdateInfo(info, { version: '0.2.0', main: 'tell-0.2.0-win.exe', actualFiles })
-    ).toThrow('is not tell-0.2.0-win.exe')
-  })
-
-  it('rejects update info whose files do not include the main file', () => {
-    expect(() =>
-      verifyUpdateInfo(
-        { ...info, files: [{ url: 'other.exe', sha512: 'HASH==', size: '100' }] },
-        { version: '0.2.0', main, actualFiles }
-      )
-    ).toThrow('files do not include')
-  })
-
-  it('checks every entry, not only the main file', () => {
-    const zip = 'tell-0.2.0-universal-mac.zip'
-    const dmg = 'tell-0.2.0-universal-mac.dmg'
-    const macInfo = {
-      version: '0.2.0',
-      path: zip,
-      sha512: 'ZIP==',
-      files: [
-        { url: zip, sha512: 'ZIP==', size: '1' },
-        { url: dmg, sha512: 'DMG==', size: '2' }
-      ]
+  function entry(fileName, type, actual, entryVersion = version) {
+    return {
+      PackageId: 'tell',
+      Version: entryVersion,
+      Type: type,
+      FileName: fileName,
+      SHA1: actual.sha1.toUpperCase(),
+      SHA256: actual.sha256.toUpperCase(),
+      Size: actual.size,
+      NotesMarkdown: '',
+      NotesHtml: ''
     }
-    expect(() =>
-      verifyUpdateInfo(macInfo, {
-        version: '0.2.0',
-        main: zip,
-        actualFiles: { [zip]: { sha512: 'ZIP==', size: 1 }, [dmg]: { sha512: 'OTHER==', size: 2 } }
+  }
+
+  const previous = entry('tell-0.3.0-full.nupkg', 'Full', full, '0.3.0')
+  const feed = {
+    Assets: [previous, entry(assets.full, 'Full', full), entry(assets.delta, 'Delta', delta)]
+  }
+
+  function verify(target, options = {}) {
+    return () => verifyUpdateInfo(target, { version, assets, actualFiles, ...options })
+  }
+
+  it('passes when the current packages match, ignoring older versions', () => {
+    expect(verify(feed)).not.toThrow()
+  })
+
+  it('accepts a feed without SHA256 (checked by SHA1 only)', () => {
+    const noSha256 = { Assets: feed.Assets.map((item) => ({ ...item, SHA256: '' })) }
+    expect(verify(noSha256)).not.toThrow()
+  })
+
+  it('rejects a file that is not a feed', () => {
+    expect(verify({})).toThrow('releases.win.json has no Assets list')
+  })
+
+  it('rejects a feed without the full package of this version', () => {
+    expect(verify({ Assets: [previous, feed.Assets[2]] })).toThrow('lists [Delta')
+  })
+
+  it('rejects a feed without the expected delta, or with an unexpected one', () => {
+    expect(verify({ Assets: feed.Assets.slice(0, 2) })).toThrow('but the release expects')
+    expect(
+      verify(feed, {
+        assets: releaseAssets('windows', version),
+        actualFiles: { [assets.full]: full }
       })
-    ).toThrow(`does not match the contents of ${dmg}`)
+    ).toThrow('but the release expects')
+  })
+
+  it('rejects a package name that differs from releaseAssets', () => {
+    const renamed = {
+      Assets: [entry('tell-0.3.1-win-full.nupkg', 'Full', full), feed.Assets[2]]
+    }
+    expect(verify(renamed)).toThrow('but the release expects')
+  })
+
+  it('rejects a newer version, another package and an invalid version', () => {
+    expect(verify({ Assets: [...feed.Assets, entry('x', 'Full', full, '0.4.0')] })).toThrow(
+      'newer than 0.3.1'
+    )
+    expect(verify({ Assets: [...feed.Assets, { ...previous, PackageId: 'other' }] })).toThrow(
+      'package of other'
+    )
+    expect(verify({ Assets: [...feed.Assets, { ...previous, Version: '0.3' }] })).toThrow(
+      'invalid version'
+    )
   })
 
   it('rejects a referenced file that does not exist', () => {
-    expect(() => verifyUpdateInfo(info, { version: '0.2.0', main, actualFiles: {} })).toThrow(
-      'missing file'
+    expect(verify(feed, { actualFiles: { [assets.full]: full } })).toThrow(
+      `missing file: ${assets.delta}`
     )
   })
 
-  it('rejects a file whose contents changed after the update info was written', () => {
+  it('rejects a file whose contents changed after the feed was written', () => {
     for (const changed of [
-      { sha512: 'OTHER==', size: 100 },
-      { sha512: 'HASH==', size: 101 }
+      { ...full, size: 101 },
+      { ...full, sha1: 'ff' },
+      { ...full, sha256: 'ff' }
     ]) {
-      expect(() =>
-        verifyUpdateInfo(info, { version: '0.2.0', main, actualFiles: { [main]: changed } })
-      ).toThrow('does not match the contents')
+      expect(verify(feed, { actualFiles: { ...actualFiles, [assets.full]: changed } })).toThrow(
+        `does not match the contents of ${assets.full}`
+      )
     }
-  })
-
-  it('rejects a top-level sha512 that differs from the main entry', () => {
-    expect(() =>
-      verifyUpdateInfo({ ...info, sha512: 'OTHER==' }, { version: '0.2.0', main, actualFiles })
-    ).toThrow('sha512 does not match the entry')
   })
 })
 
 describe('assetsToDelete', () => {
-  const expected = ['tell-0.2.0-win-setup.exe', 'latest.yml']
-  const updateInfo = ['latest.yml', 'latest-mac.yml']
-  const existing = ['tell-0.2.0-win-setup.exe', 'latest.yml', 'tell-0.2.0-win.exe']
+  const expected = ['tell-win-Setup.exe', 'releases.win.json']
+  const updateInfo = ['releases.win.json', 'releases.osx.json']
+  const existing = ['tell-win-Setup.exe', 'releases.win.json', 'latest.yml']
 
   it('removes update info and stale assets from a draft', () => {
     expect(assetsToDelete({ mode: 'draft', existing, expected, updateInfo })).toEqual([
-      'latest.yml',
-      'tell-0.2.0-win.exe'
+      'releases.win.json',
+      'latest.yml'
     ])
   })
 
   it('removes only update info from a manually published release', () => {
     expect(assetsToDelete({ mode: 'event', existing, expected, updateInfo })).toEqual([
-      'latest.yml'
+      'releases.win.json'
     ])
   })
 })
 
+describe('platformAssets', () => {
+  it('includes the delta only for the given platforms', () => {
+    const [windows, macos] = platformAssets('0.3.1', ['macos'])
+    expect(windows).toMatchObject({ platform: 'windows', delta: null })
+    expect(macos).toMatchObject({ platform: 'macos', delta: 'tell-0.3.1-osx-delta.nupkg' })
+  })
+})
+
 describe('uploadOrder', () => {
-  it('uploads every binary of every platform before any update info file', () => {
-    const order = uploadOrder('0.2.0')
-    const firstUpdateInfo = order.findIndex(({ name }) => name.endsWith('.yml'))
+  it('uploads every package of every platform before any update info file', () => {
+    const order = uploadOrder('0.3.1', ['windows', 'macos'])
+    const firstUpdateInfo = order.findIndex(({ updateInfo }) => updateInfo)
     expect(order.slice(firstUpdateInfo)).toEqual([
-      { platform: 'windows', name: 'latest.yml' },
-      { platform: 'macos', name: 'latest-mac.yml' }
+      { platform: 'windows', name: 'releases.win.json', updateInfo: true },
+      { platform: 'macos', name: 'releases.osx.json', updateInfo: true }
     ])
     expect(order.slice(0, firstUpdateInfo).map(({ name }) => name)).toEqual([
-      ...releaseAssets('windows', '0.2.0').binaries,
-      ...releaseAssets('macos', '0.2.0').binaries
+      ...releaseAssets('windows', '0.3.1', { delta: true }).binaries,
+      ...releaseAssets('macos', '0.3.1', { delta: true }).binaries
     ])
+  })
+
+  it('leaves out the delta packages when none were built', () => {
+    expect(uploadOrder('0.3.0').some(({ name }) => name.includes('delta'))).toBe(false)
   })
 })
 
 describe('assetNames', () => {
   it('lists the binaries followed by the update info file', () => {
-    expect(assetNames(releaseAssets('windows', '0.2.0'))).toEqual([
-      'tell-0.2.0-win-setup.exe',
-      'tell-0.2.0-win-setup.exe.blockmap',
-      'latest.yml'
+    expect(assetNames(releaseAssets('windows', '0.3.0'))).toEqual([
+      'tell-win-Setup.exe',
+      'tell-win-Portable.zip',
+      'tell-0.3.0-full.nupkg',
+      'releases.win.json'
     ])
   })
 })

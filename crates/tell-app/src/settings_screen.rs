@@ -5,7 +5,7 @@
 //! 変わったら（[`SharedSettings::subscribe`]）、アカウントの一覧などを画面に入れ直す。結果はトーストで
 //! 知らせる（文言は画面の側で作る）。
 //!
-//! アップデートのカードは、表示と操作の受け口まで（更新の処理は #219 でつなぐ）。
+//! アップデートのカードは、表示まで（Check for updates と Restart to update は updater.rs でつなぐ）。
 
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -214,13 +214,7 @@ fn connect(ui: &AppWindow, screen: &Rc<SettingsScreen>) {
         .filter_repositories(&keyword));
     on!(on_toggle_repository, |screen, name| screen
         .toggle_repository(&name));
-    // 更新の確認と再起動は #219 で Velopack につなぐ
-    on!(on_check_update, |_screen| tracing::info!(
-        "Checking for updates is not connected yet (#219)"
-    ));
-    on!(on_install_update, |_screen| tracing::info!(
-        "Installing updates is not connected yet (#219)"
-    ));
+    // 更新の確認と再起動（check-update / install-update）は updater.rs でつなぐ
 }
 
 impl SettingsScreen {

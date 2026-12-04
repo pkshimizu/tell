@@ -1,8 +1,10 @@
 // Rust 版（Cargo の workspace）の版を読み書きする。依存パッケージは使わない。
-// 版の正は今は package.json で、#221 で Cargo.toml に移すまでは、Prepare Release が package.json を
-// 上げたあとにこのスクリプトで Cargo.toml と Cargo.lock を同じ版にそろえる。
+// 版の正は Cargo.toml の [workspace.package] version（#221）。Prepare Release がこのスクリプトで
+// 版を上げ、Release workflow がこのスクリプトで版を読む。
 //
-//   node .github/scripts/cargo-version.mjs <version>   カレントディレクトリの Cargo.toml と Cargo.lock を書き換える
+//   node .github/scripts/cargo-version.mjs get [file]       Cargo.toml（既定はカレントディレクトリ。- なら標準入力）の版を出す
+//   node .github/scripts/cargo-version.mjs bump <kind>      版を patch / minor / major だけ上げ、Cargo.toml と Cargo.lock を書き換えて新しい版を出す
+//   node .github/scripts/cargo-version.mjs <version>        カレントディレクトリの Cargo.toml と Cargo.lock を指定の版にする
 //
 // 失敗したら ::error:: を標準エラーに出して終了コード 1 で終わる。
 
@@ -70,16 +72,53 @@ export function setLockedVersions(cargoLock, version) {
 }
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+const RELEASE_VERSION = /^(\d+)\.(\d+)\.(\d+)$/
 
-export function main(args) {
-  const [version] = args
-  if (!version || !SEMVER.test(version)) {
-    throw new Error(`Usage: cargo-version.mjs <version> (got ${JSON.stringify(version)})`)
-  }
+// x.y.z の版を kind（patch / minor / major）だけ上げる。下の桁は 0 にする。
+// リリースの版は x.y.z だけを扱う（release-state.mjs と同じ）ので、プレリリースの版は受け付けない
+export function bumpVersion(version, kind) {
+  const match = RELEASE_VERSION.exec(version ?? '')
+  if (!match) throw new Error(`Cannot bump ${JSON.stringify(version)}; it must be x.y.z`)
+  const [major, minor, patch] = match.slice(1).map(Number)
+  if (kind === 'major') return `${major + 1}.0.0`
+  if (kind === 'minor') return `${major}.${minor + 1}.0`
+  if (kind === 'patch') return `${major}.${minor}.${patch + 1}`
+  throw new Error(`Unknown bump kind: ${JSON.stringify(kind)} (patch, minor or major)`)
+}
+
+function requireWorkspaceVersion(cargoToml) {
+  const version = workspaceVersion(cargoToml)
+  if (!version) throw new Error('Cargo.toml has no version in [workspace.package]')
+  return version
+}
+
+function writeVersion(version) {
   const toml = setWorkspaceVersion(readFileSync('Cargo.toml', 'utf8'), version)
   const lock = setLockedVersions(readFileSync('Cargo.lock', 'utf8'), version)
   writeFileSync('Cargo.toml', toml)
   writeFileSync('Cargo.lock', lock)
+}
+
+export function main(args) {
+  const [command, arg] = args
+  if (command === 'get') {
+    const file = arg ?? 'Cargo.toml'
+    console.log(requireWorkspaceVersion(readFileSync(file === '-' ? 0 : file, 'utf8')))
+    return
+  }
+  if (command === 'bump') {
+    const version = bumpVersion(requireWorkspaceVersion(readFileSync('Cargo.toml', 'utf8')), arg)
+    writeVersion(version)
+    console.log(version)
+    return
+  }
+  const version = command
+  if (!version || !SEMVER.test(version)) {
+    throw new Error(
+      `Usage: cargo-version.mjs get [file] | bump <kind> | <version> (got ${JSON.stringify(version)})`
+    )
+  }
+  writeVersion(version)
   console.log(`Cargo.toml and Cargo.lock are set to ${version}`)
 }
 

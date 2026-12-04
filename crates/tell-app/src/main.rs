@@ -2,7 +2,8 @@
 //!
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
 //! 別スレッドの処理と画面のつなぎ込み。その上に、PR の一覧（#218、pull_requests.rs）と設定の画面
-//! （#220）を足している。
+//! （#220）、アプリ内アップデートと Debug Store ビューア（#219、updater.rs・debug_store.rs）を
+//! 足している。
 //!
 //! 設定（`settings.json`）は起動のときに読み込み、[`SharedSettings`] にまとめて持つ。設定を変える
 //! 画面は、どれもそこを通して保存する。
@@ -10,12 +11,19 @@
 // リリースのビルドでは、Windows でコンソールのウィンドウを出さない
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// MAS 版（#180）には Velopack を入れない。`--no-default-features --features mas` でビルドする
+#[cfg(all(feature = "mas", feature = "velopack"))]
+compile_error!(
+    "The mas feature must not include Velopack. Build with `--no-default-features --features mas`."
+);
+
 mod app_dirs;
 mod avatar;
 mod background;
 // 通信・保存・ログ（#216）。画面とのつなぎ込み（#218・#220）までは、使っていない関数がある
 #[allow(dead_code)]
 mod credentials;
+mod debug_store;
 #[allow(dead_code)]
 mod github_client;
 mod logging;
@@ -36,15 +44,16 @@ mod test_server;
 mod theme;
 #[cfg(test)]
 mod ui_rules;
+mod updater;
 mod window_state;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::ComponentHandle;
-use slint::winit_030::{EventResult, WinitWindowAccessor};
-use tell_core::update::{UnsupportedReason, UpdateStatus};
-use tell_core::view_state::ViewState;
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor};
+use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 
 use crate::background::{BackgroundRuntime, SlintDispatcher};
 use crate::credentials::KeyringStore;
@@ -54,12 +63,30 @@ use crate::window_state::WindowTracker;
 
 slint::include_modules!();
 
+/// winit のイベントループが終わるときの処理。
+///
+/// macOS の Dock の終了・ログアウトなど（NSApp の terminate:）では、winit は exiting を出したあと
+/// そのままプロセスを終え、`ui.run()` から戻らない。終了のときの更新の適用を、ここでも行う。
+struct ExitHandler;
+
+impl CustomApplicationHandler for ExitHandler {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) -> EventResult {
+        updater::apply_on_exit_from_event_loop();
+        EventResult::Propagate
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Velopack の決まりで、最初に呼ぶ（インストール・更新のときのフックで、ここで終了することがある）
+    #[cfg(all(feature = "velopack", not(feature = "mas")))]
+    velopack::VelopackApp::build().run();
+
     // ディスプレイの一覧と OS の外観を読むため、winit のバックエンドを使う
     // （SLINT_BACKEND を指定したときは、そちらを使う。例: winit-software）
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new()
             .backend_name("winit".into())
+            .with_winit_custom_application_handler(ExitHandler)
             .select()?;
     }
 
@@ -98,15 +125,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // macOS ではシステムのメニューバーに出す。Windows では出さない（Electron 版の autoHideMenuBar と同じ）
     app.set_show_menu_bar(cfg!(target_os = "macos"));
 
-    // 画面の状態。テーマは settings.json から読む。更新の状態は Velopack（#219）からまだ読まない
+    // 画面の状態。テーマは settings.json から読む。更新するかどうかは、ここで決める（updater.rs）
     let debug_enabled = cfg!(debug_assertions);
-    let update = if debug_enabled {
-        UpdateStatus::Unsupported {
-            reason: UnsupportedReason::Development,
-        }
-    } else {
-        UpdateStatus::Idle
-    };
+    let (update, update_backend) = updater::prepare();
     let store = Store::new(
         &ui,
         ViewState::new(
@@ -116,6 +137,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
     );
     store::install(&ui, &store, &shared_settings);
+    if debug_enabled {
+        debug_store::install(&ui, &shared_settings);
+    }
 
     // 別スレッドの処理
     let runtime = BackgroundRuntime::new(Arc::new(SlintDispatcher))?;
@@ -157,21 +181,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         on_close();
         slint::CloseRequestResponse::HideWindow
     });
-    let on_quit = save_window;
-    app.on_quit(move || {
-        on_quit();
+    // ウィンドウの状態を保存して終える（メニューの Quit と、更新の Restart now）
+    let quit: Rc<dyn Fn()> = Rc::new(move || {
+        save_window();
         if let Err(error) = slint::quit_event_loop() {
             eprintln!("終了できません: {error}");
         }
     });
+    {
+        let quit = Rc::clone(&quit);
+        app.on_quit(move || quit());
+    }
+    let updater = updater::install(&ui, &store, update_backend, quit);
 
     {
         let tracker = Rc::clone(&tracker);
         let weak_store = Rc::downgrade(&store);
+        let shortcut = debug_store::ShortcutTracker::default();
         ui.window().on_winit_window_event(move |window, event| {
             window_state::handle_event(&tracker, window, event);
             if let Some(store) = weak_store.upgrade() {
                 theme::handle_event(&store, event);
+                // Cmd/Ctrl+Shift+D で Debug の画面を開く（開発ビルドだけ。ほかでは ViewState が無視する）
+                if shortcut.handle_event(event) {
+                    store.dispatch(ViewEvent::Navigate(CoreScreen::Debug));
+                }
             }
             EventResult::Propagate
         });
@@ -197,6 +231,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     ui.run()?;
+    // 準備できた更新があれば、終了後に適用する（Later を選んだときも、ここで入る）。
+    // winit の exiting（ExitHandler）で先に適用していれば、何もしない
+    updater.apply_on_exit();
     runtime.shutdown();
     Ok(())
 }

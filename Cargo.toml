@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/tell-core", "crates/tell-app"]
 
 # 版・edition などはここにまとめ、各クレートは `.workspace = true` で受け取る。
-# 版の正は今は package.json だが、#221 でここに移す。それまでは package.json と同じ値にそろえる。
+# リリースの版の正はここの version（#221）。Prepare Release が上げ、Release workflow がこの版で出す。
 [workspace.package]
 version = "0.2.2"
 edition = "2024"
@@ -40,6 +40,8 @@ arboard = { version = "3", default-features = false }
 tempfile = "3"
 # 登録したアカウントの ID（#220）
 uuid = { version = "1", features = ["v4"] }
+# アプリ内アップデート（#219）。#211 で確かめた版。tell-app の velopack のフィーチャーでだけ入れる
+velopack = "1.2.161"
 
 [workspace.lints.rust]
 # forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない

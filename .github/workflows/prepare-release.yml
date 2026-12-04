@@ -1,7 +1,7 @@
 name: Prepare Release
 
-# package.json のバージョンを上げ（Cargo.toml / Cargo.lock も同じ版にそろえ）たリリース PR を作る。PR を main にマージすると
-# release.yml が Draft Release の作成からビルド・公開までを行う。
+# Cargo.toml の [workspace.package] version（版の正）と Cargo.lock の tell-* の版を上げたリリース PR を作る。
+# PR を main にマージすると、release.yml が Draft Release の作成からビルド・公開までを行う。
 # GITHUB_TOKEN で PR を作るため、リポジトリ設定の
 # 「Allow GitHub Actions to create and approve pull requests」を有効にしておく。
 
@@ -41,7 +41,7 @@ jobs:
         with:
           ref: main
           # リリース用ブランチを push するため認証情報を残す。
-          # このジョブは npm ci を実行せず、依存パッケージのスクリプトは動かない。
+          # このジョブは npm ci も cargo build も実行せず、依存パッケージのスクリプトは動かない。
           persist-credentials: true
 
       - name: Setup Node.js
@@ -56,25 +56,14 @@ jobs:
           BUMP: ${{ inputs.bump }}
         run: |
           set -euo pipefail
-          CURRENT_VERSION=$(node -p "require('./package.json').version")
-          npm version "$BUMP" --no-git-tag-version --ignore-scripts
-          VERSION=$(node -p "require('./package.json').version")
+          CURRENT_VERSION=$(node .github/scripts/cargo-version.mjs get)
+          VERSION=$(node .github/scripts/cargo-version.mjs bump "$BUMP")
           {
             echo "current_version=$CURRENT_VERSION"
             echo "version=$VERSION"
             echo "tag=v$VERSION"
             echo "branch=release/v$VERSION"
           } >> "$GITHUB_OUTPUT"
-
-      # 版の正は package.json。#221 で Cargo.toml に移すまでは、Rust 版の版も同じ値にそろえる
-      # （version-sync.test.mjs が CI で確かめる）
-      - name: Sync Cargo version
-        shell: bash
-        env:
-          VERSION: ${{ steps.bump.outputs.version }}
-        run: |
-          set -euo pipefail
-          node .github/scripts/cargo-version.mjs "$VERSION"
 
       - name: Check release preconditions
         id: check
@@ -109,7 +98,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$BRANCH"
-          git add package.json package-lock.json Cargo.toml Cargo.lock
+          git add Cargo.toml Cargo.lock
           git commit -m "バージョンを $VERSION に更新"
           git push origin "$BRANCH"
 
@@ -137,7 +126,7 @@ jobs:
             echo
             echo "## 詳細"
             echo
-            echo "- \`package.json\`・\`package-lock.json\`・\`Cargo.toml\`・\`Cargo.lock\` のバージョンを $TAG に更新する"
+            echo "- \`Cargo.toml\`・\`Cargo.lock\` のバージョンを $TAG に更新する"
             echo "- マージすると Release workflow が Draft Release を作成し、ビルド成果物のアップロード後に公開する"
             echo
             echo "## リリースノートのプレビュー"
