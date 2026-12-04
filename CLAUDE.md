@@ -167,17 +167,19 @@ When adding IPC handlers:
 
 ### Application Distribution
 
-- electron-builder configuration is split into `electron-builder.base.yml` (shared),
-  `electron-builder.yml` (local build) and `electron-builder.release.yml` (CI release build); the
-  roles, artifacts and release flow are described in CONTRIBUTING.md ("Build configuration",
-  "Release Process")
-- App ID: `net.noncore.tell`
-- `mac.target` is declared in each derived config, not in the base one: `extends` concatenates
-  arrays, so a base-level target would produce both a ZIP and a DMG. `publish` is a mapping for the
-  same reason
-- Local builds set `publish: null` so they never receive in-app updates; do not remove it
+- Releases ship the Rust + Slint version only (#221). The Release workflow builds it, packages it
+  with Velopack (`vpk pack`) and uploads it to GitHub Releases; the packaging scripts are in
+  `packaging/` and the flow and artifacts are described in CONTRIBUTING.md ("Release Process",
+  "Release Artifacts")
+- The release version is `[workspace.package] version` in `Cargo.toml` (not `package.json`).
+  Prepare Release bumps it with `.github/scripts/cargo-version.mjs`
+- App ID / bundle ID: `net.noncore.tell`; Velopack `packId`: `tell`, channels `osx` / `win`
 - Release asset names are defined once in `.github/scripts/release-state.mjs` (`releaseAssets`);
-  change them together with the `artifactName` settings (tests check that they match)
+  the Release workflow checks them against the files `vpk` actually built before uploading
+- The `vpk` version in `release.yml` (`VPK_VERSION`) must match the `velopack` crate in
+  `Cargo.lock` (tests check that they match)
+- electron-builder configuration (`electron-builder*.yml`) is only for local Electron builds until
+  the Electron code is removed (#223)
 
 ### Database (Drizzle ORM + SQLite)
 

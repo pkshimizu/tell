@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/tell-core", "crates/tell-app"]
 
 # 版・edition などはここにまとめ、各クレートは `.workspace = true` で受け取る。
-# 版の正は今は package.json だが、#221 でここに移す。それまでは package.json と同じ値にそろえる。
+# リリースの版の正はここの version（#221）。Prepare Release が上げ、Release workflow がこの版で出す。
 [workspace.package]
 version = "0.2.2"
 edition = "2024"

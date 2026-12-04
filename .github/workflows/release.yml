@@ -1,23 +1,39 @@
 name: Release
 
-# 起動経路は 3 つ。
-# - push: リリース PR のマージで package.json のバージョンが上がったとき。
+# Rust + Slint 版をビルドし、Velopack のパッケージにして GitHub Release に置く。
+# 起動経路は 4 つ。
+# - push: リリース PR のマージで Cargo.toml の [workspace.package] version が上がったとき。
 #   Draft Release を作り、全 OS の成果物をアップロードしてから公開する
 # - workflow_dispatch: 失敗した Draft を main の最新コミットで作り直す
+# - workflow_dispatch（dry_run）: どのブランチでも、ビルド・署名・公証・検証までを行い、Release には
+#   書き込まない。成果物は Actions の artifact で確かめる
 # - release: 手動で公開した Release に成果物をアップロードする（従来の経路）
-# ビルドジョブは書き込み権限を持たず、Release への書き込みは npm ci を実行しない
-# create-release / upload-release だけが行う。
+# ビルド・署名のジョブは書き込み権限を持たず、Release への書き込みは cargo build を実行しない
+# create-release / upload-release だけが行う。macOS は、依存のビルドスクリプトが動く cargo build
+# （build-macos）と、証明書を扱う署名・公証（package-macos）を別のジョブに分けている。
 
 on:
   push:
     branches: [main]
-    paths: [package.json]
+    paths: [Cargo.toml]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Release に書き込まず、ビルド・署名・検証だけを行う（どのブランチでも動く）'
+        type: boolean
+        default: false
   release:
     types: [published]
 
 permissions:
   contents: read
+
+env:
+  # vpk（Velopack の CLI）の版。アプリに入る velopack クレート（Cargo.lock）と同じにする
+  # （version-sync.test.mjs で確かめる）
+  VPK_VERSION: 1.2.161
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
 
 jobs:
   create-release:
@@ -34,12 +50,17 @@ jobs:
       build: ${{ steps.resolve.outputs.build }}
       mode: ${{ steps.resolve.outputs.mode }}
       tag: ${{ steps.resolve.outputs.tag }}
+      delta_platforms: ${{ steps.resolve.outputs.delta_platforms }}
+      macos_base_url: ${{ steps.resolve.outputs.macos_base_url }}
+      windows_base_url: ${{ steps.resolve.outputs.windows_base_url }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
+      # mode: draft（push / dispatch）・dry-run・event（手動の公開）。
+      # 差分の更新を作るため、今回より古い公開済みの Release のうち最新のもの（base）も決める。
       - name: Resolve release
         id: resolve
         shell: bash
@@ -50,36 +71,51 @@ jobs:
           REF: ${{ github.ref }}
           BEFORE: ${{ github.event.before }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
           RELEASES_FILE: ${{ runner.temp }}/releases.json
         run: |
           set -euo pipefail
+          gh api --paginate --slurp "repos/$REPO/releases" > "$RELEASES_FILE"
+
+          export VERSION
           if [ "$EVENT_NAME" = release ]; then
+            VERSION="${EVENT_TAG#v}"
             {
               echo "mode=event"
               echo "tag=$EVENT_TAG"
               echo "build=true"
             } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          export VERSION
-          VERSION=$(node -p "require('./package.json').version")
-          export PREVIOUS_VERSION=''
-          if [ "$EVENT_NAME" = push ]; then
-            export MODE=push
-            PREVIOUS_VERSION=$(gh api "repos/$REPO/contents/package.json?ref=$BEFORE" --jq .content \
-              | base64 --decode | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).version")
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$DRY_RUN" = true ]; then
+            VERSION=$(node .github/scripts/cargo-version.mjs get)
+            {
+              echo "mode=dry-run"
+              echo "tag=v$VERSION"
+              echo "build=true"
+            } >> "$GITHUB_OUTPUT"
           else
-            if [ "$REF" != refs/heads/main ]; then
-              echo "::error::Run this workflow from the main branch."
-              exit 1
+            VERSION=$(node .github/scripts/cargo-version.mjs get)
+            export PREVIOUS_VERSION=''
+            if [ "$EVENT_NAME" = push ]; then
+              export MODE=push
+              PREVIOUS_VERSION=$(gh api "repos/$REPO/contents/Cargo.toml?ref=$BEFORE" --jq .content \
+                | base64 --decode | node .github/scripts/cargo-version.mjs get -)
+            else
+              if [ "$REF" != refs/heads/main ]; then
+                echo "::error::Run this workflow from the main branch (or check dry_run)."
+                exit 1
+              fi
+              export MODE=dispatch
             fi
-            export MODE=dispatch
+
+            RESOLVED=$(node .github/scripts/release-cli.mjs resolve)
+            echo "$RESOLVED"
+            echo "mode=draft" >> "$GITHUB_OUTPUT"
+            if grep -qx 'build=false' <<< "$RESOLVED"; then
+              exit 0
+            fi
           fi
 
-          gh api --paginate --slurp "repos/$REPO/releases" > "$RELEASES_FILE"
-          node .github/scripts/release-cli.mjs resolve
-          echo "mode=draft" >> "$GITHUB_OUTPUT"
+          node .github/scripts/release-cli.mjs base
 
       - name: Create or retarget draft
         if: steps.resolve.outputs.action == 'create' || steps.resolve.outputs.action == 'retarget'
@@ -114,121 +150,120 @@ jobs:
     if: needs.create-release.outputs.build == 'true'
     runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.get-version.outputs.version }}
+      version: ${{ steps.check.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Get package.json version
-        id: get-version
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "package.json version: $VERSION"
-
-      - name: Get release tag version
-        id: tag-version
+      # 版の正は Cargo.toml の [workspace.package] version。タグの版と同じでなければ止める
+      - name: Verify version consistency
+        id: check
+        shell: bash
         env:
           RELEASE_TAG: ${{ needs.create-release.outputs.tag }}
         run: |
+          set -euo pipefail
+          CARGO_VERSION=$(node .github/scripts/cargo-version.mjs get)
+          TAG_VERSION="${RELEASE_TAG#v}"
+          echo "Cargo.toml:  $CARGO_VERSION"
           echo "Release tag: $RELEASE_TAG"
-
-          # Remove 'release/' prefix if present
-          TAG_VERSION="${RELEASE_TAG#release/}"
-          # Remove 'v' prefix if present
-          TAG_VERSION="${TAG_VERSION#v}"
-
-          echo "tag_version=$TAG_VERSION" >> $GITHUB_OUTPUT
-          echo "Tag version: $TAG_VERSION"
-
-      - name: Verify version consistency
-        env:
-          PACKAGE_VERSION: ${{ steps.get-version.outputs.version }}
-          TAG_VERSION: ${{ steps.tag-version.outputs.tag_version }}
-        run: |
-          echo "Verifying versions:"
-          echo "  package.json: $PACKAGE_VERSION"
-          echo "  Release tag:  $TAG_VERSION"
-
-          if [ "$PACKAGE_VERSION" != "$TAG_VERSION" ]; then
-            echo "Error: Version mismatch!"
-            echo "  package.json has version $PACKAGE_VERSION"
-            echo "  but release tag is $TAG_VERSION"
-            echo "Please ensure package.json version matches the release tag."
+          if [ "$CARGO_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Cargo.toml has version $CARGO_VERSION, but the release tag is $RELEASE_TAG."
             exit 1
           fi
+          echo "version=$CARGO_VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "✓ Version check passed: $PACKAGE_VERSION"
-
-  build-windows:
-    name: Build Windows
+  # 依存のビルドスクリプトが動くビルド。Secrets を渡さない
+  build-macos:
+    name: Build macOS app
     needs: check-version
-    runs-on: windows-latest
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      # ローカル設定（electron-builder.yml）は publish: null で更新設定を埋め込まないため、
-      # リリースは更新情報ファイルと app-update.yml を生成する release 設定でビルドする。
-      # electron-builder 26 は .npmrc の electron_mirror を設定ファイルの electronDownload.mirror
-      # より優先するため、公式配布元を npm の CLI フラグで指定する（環境変数では .npmrc に負ける）
-      - name: Build Windows app
-        run: npm run build:win --electron_mirror=https://github.com/electron/electron/releases/download/ -- --config electron-builder.release.yml
-
-      # 成果物のファイル名は release-state.mjs の releaseAssets が唯一の定義元。
-      # その一覧に従って集め、latest.yml が実際のファイルを指していることを確かめる。
-      - name: Collect release assets
+      # rust-toolchain.toml の版に、Universal にする 2 つのターゲットを足す
+      - name: Setup Rust
         shell: bash
-        env:
-          VERSION: ${{ needs.check-version.outputs.version }}
         run: |
           set -euo pipefail
-          ASSETS=$(node .github/scripts/release-cli.mjs assets windows)
-          mkdir -p release-assets/windows
-          while IFS= read -r name; do
-            mv "dist/$name" "release-assets/windows/$name"
-          done <<< "$ASSETS"
-          node .github/scripts/release-cli.mjs verify-update-info windows release-assets/windows
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
 
-      - name: Upload Windows artifacts
+      # アプリは更新を、この workflow を動かしたリポジトリの Release から取る（テスト用のリポジトリで
+      # 動かしたときは、そのリポジトリから取る）
+      - name: Build Universal app
+        id: build
+        shell: bash
+        env:
+          UNIVERSAL: '1'
+          TELL_UPDATE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          packaging/macos/build-app.sh
+          # build-app.sh が作る場所
+          APP_PARENT=target/macos
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PARENT/tell.app/Contents/Info.plist")
+          if [ "$APP_VERSION" != "$VERSION" ]; then
+            echo "::error::tell.app has version $APP_VERSION, but Cargo.toml has $VERSION."
+            exit 1
+          fi
+          echo "app_parent=$APP_PARENT" >> "$GITHUB_OUTPUT"
+
+      # artifact は実行の権限を保たないので、tar にまとめて渡す
+      - name: Archive app
+        id: archive
+        shell: bash
+        env:
+          APP_PARENT: ${{ steps.build.outputs.app_parent }}
+          ARCHIVE_DIR: ${{ runner.temp }}/macos-app
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARCHIVE_DIR"
+          tar -C "$APP_PARENT" -cf "$ARCHIVE_DIR/tell.app.tar" tell.app
+          echo "dir=$ARCHIVE_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Upload app
         uses: actions/upload-artifact@v7
         with:
-          name: windows-build
-          path: release-assets/windows
+          name: macos-app
+          path: ${{ steps.archive.outputs.dir }}
           if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
+          retention-days: 1
 
-  build-macos:
-    name: Build macOS
-    needs: check-version
-    # macos-latest での署名には electron-builder >= 26.17.0（electron-userland/electron-builder#10101
-    # の修正）が必要。npm の latest タグ（26.15.3）は未修正なので、package.json の下限を下げないこと
+  # 署名・公証して Velopack のパッケージにする。cargo build は実行しない
+  package-macos:
+    name: Package macOS
+    needs: [create-release, check-version, build-macos]
     runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      DELTA_PLATFORMS: ${{ needs.create-release.outputs.delta_platforms }}
     steps:
       - name: Validate macOS signing secrets
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_INSTALLER_LINK: ${{ secrets.CSC_INSTALLER_LINK }}
+          CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          set -euo pipefail
           missing=0
-          for secret_name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+          for secret_name in CSC_LINK CSC_KEY_PASSWORD CSC_INSTALLER_LINK CSC_INSTALLER_KEY_PASSWORD \
+            APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [ -z "${!secret_name}" ]; then
               echo "::error::$secret_name is not configured"
               missing=1
@@ -241,72 +276,156 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
         with:
-          node-version: '22'
-          cache: 'npm'
+          dotnet-version: 8.0.x
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Install vpk
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install --global vpk --version "$VPK_VERSION"
 
-      - name: Build, sign, and notarize macOS app
-        # Electron 本体の取得元は build-windows と同じ理由で CLI フラグで公式配布元にする
-        run: npm run build:mac --electron_mirror=https://github.com/electron/electron/releases/download/ -- --config electron-builder.release.yml
+      - name: Download app
+        uses: actions/download-artifact@v7
+        with:
+          name: macos-app
+          path: ${{ runner.temp }}/macos-app
+
+      - name: Extract app
+        id: app
+        shell: bash
+        env:
+          ARCHIVE_DIR: ${{ runner.temp }}/macos-app
+        run: |
+          set -euo pipefail
+          tar -C "$ARCHIVE_DIR" -xf "$ARCHIVE_DIR/tell.app.tar"
+          test -d "$ARCHIVE_DIR/tell.app"
+          echo "app_dir=$ARCHIVE_DIR/tell.app" >> "$GITHUB_OUTPUT"
+
+      # 証明書（Developer ID Application / Installer）を一時キーチェーンに取り込み、公証の資格情報を保存する
+      - name: Prepare signing
+        id: signing
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_INSTALLER_LINK: ${{ secrets.CSC_INSTALLER_LINK }}
+          CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.CSC_INSTALLER_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN: ${{ runner.temp }}/tell-signing.keychain-db
+        run: |
+          set -euo pipefail
+          output() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          output keychain "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # .p12（秘密鍵）は一時ディレクトリに書き出し、security import が失敗しても EXIT で消す
+          CERT_DIR="$(mktemp -d "$RUNNER_TEMP/cert.XXXXXX")"
+          trap 'rm -rf "$CERT_DIR"' EXIT
+          import_p12() {
+            local base64_value="$1" password="$2" file
+            file="$(mktemp "$CERT_DIR/cert.XXXXXX")"
+            printf '%s' "$base64_value" | base64 --decode > "$file"
+            # vpk は .pkg を productbuild --sign で署名する。ここに無いツールが鍵を使うと許可の
+            # ダイアログを待って止まる（画面が無いので、ジョブの時間切れまで進まない。#211）
+            security import "$file" -k "$KEYCHAIN" -P "$password" -f pkcs12 \
+              -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
+            rm -f "$file"
+          }
+          import_p12 "$CSC_LINK" "$CSC_KEY_PASSWORD"
+          import_p12 "$CSC_INSTALLER_LINK" "$CSC_INSTALLER_KEY_PASSWORD"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+
+          # codesign / productbuild が見つけられるよう、検索の対象に足す
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            line="${line//\"/}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            EXISTING_KEYCHAINS+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+
+          IDENTITIES="$(security find-identity -v "$KEYCHAIN")"
+          APP_IDENTITY="$(sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' <<< "$IDENTITIES" | head -n 1)"
+          INSTALL_IDENTITY="$(sed -n 's/.*"\(Developer ID Installer: .*\)"$/\1/p' <<< "$IDENTITIES" | head -n 1)"
+          if [ -z "$APP_IDENTITY" ]; then
+            echo "::error::CSC_LINK has no Developer ID Application certificate."
+            exit 1
+          fi
+          if [ -z "$INSTALL_IDENTITY" ]; then
+            echo "::error::CSC_INSTALLER_LINK has no Developer ID Installer certificate."
+            exit 1
+          fi
+          output app_identity "$APP_IDENTITY"
+          output install_identity "$INSTALL_IDENTITY"
+
+          xcrun notarytool store-credentials tell-notary \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_SPECIFIC_PASSWORD" --keychain "$KEYCHAIN"
+          output notary_profile tell-notary
+
+      # vpk pack で署名・公証し、.pkg・ポータブル版・更新用のパッケージを作る。
+      # 前の版の Release に macOS の更新情報があれば、そのパッケージを取ってきて差分も作る
+      - name: Package
+        id: package
+        shell: bash
+        # 公証は .app と .pkg でそれぞれ 30 秒ほど。署名の許可待ちなどで止まったときに打ち切る
+        timeout-minutes: 60
+        env:
+          APP_DIR: ${{ steps.app.outputs.app_dir }}
+          OUTPUT_DIR: ${{ runner.temp }}/velopack-osx
+          BASE_URL: ${{ needs.create-release.outputs.macos_base_url }}
+          APPLE_SIGN_APP_IDENTITY: ${{ steps.signing.outputs.app_identity }}
+          APPLE_SIGN_INSTALL_IDENTITY: ${{ steps.signing.outputs.install_identity }}
+          APPLE_NOTARY_PROFILE: ${{ steps.signing.outputs.notary_profile }}
+          APPLE_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          packaging/macos/pack.sh
+          echo "output_dir=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
 
       # 成果物のファイル名は release-state.mjs の releaseAssets が唯一の定義元。
-      # その一覧に従って集め、latest-mac.yml が実際のファイルを指していることを確かめる。
+      # その一覧に従って集め、vpk が作ったファイルと更新情報が一覧どおりであることを確かめる。
       - name: Collect release assets
         id: collect
         shell: bash
         env:
-          VERSION: ${{ needs.check-version.outputs.version }}
+          OUTPUT_DIR: ${{ steps.package.outputs.output_dir }}
         run: |
           set -euo pipefail
           ASSETS=$(node .github/scripts/release-cli.mjs assets macos)
           mkdir -p release-assets/macos
           while IFS= read -r name; do
-            mv "dist/$name" "release-assets/macos/$name"
+            mv "$OUTPUT_DIR/$name" "release-assets/macos/$name"
           done <<< "$ASSETS"
           node .github/scripts/release-cli.mjs verify-update-info macos release-assets/macos
           {
-            echo "dmg=release-assets/macos/$(grep -m1 '\.dmg$' <<< "$ASSETS")"
-            echo "zip=release-assets/macos/$(grep -m1 '\.zip$' <<< "$ASSETS")"
+            echo "pkg=release-assets/macos/$(grep -m1 '\.pkg$' <<< "$ASSETS")"
+            echo "zip=release-assets/macos/$(grep -m1 -- '-Portable\.zip$' <<< "$ASSETS")"
           } >> "$GITHUB_OUTPUT"
 
-      # 手動インストール用の DMG と、自動更新で展開される ZIP の両方について、
-      # 中の app のアーキテクチャ・署名・公証・Gatekeeper を確かめる。
-      - name: Verify macOS app in DMG and ZIP
+      # .pkg と、ポータブル版・.pkg の中の .app について、署名・公証・Gatekeeper・Universal・版を確かめる
+      - name: Verify packages
         shell: bash
         env:
-          DMG_PATH: ${{ steps.collect.outputs.dmg }}
+          PKG_PATH: ${{ steps.collect.outputs.pkg }}
           ZIP_PATH: ${{ steps.collect.outputs.zip }}
         run: |
           set -euo pipefail
-
-          MOUNT_POINT="$(mktemp -d)"
-          EXTRACT_DIR="$(mktemp -d)"
-          MOUNTED=0
-
-          cleanup() {
-            if [ "$MOUNTED" = 1 ]; then
-              hdiutil detach "$MOUNT_POINT" || true
-            fi
-            rmdir "$MOUNT_POINT" || true
-            rm -rf "$EXTRACT_DIR" || true
-          }
-          trap cleanup EXIT
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
 
           verify_app() {
-            local app_path="$1"
+            local app_path="$1" archs app_version
             test -d "$app_path"
-            local archs
             archs="$(lipo -archs "$app_path/Contents/MacOS/tell")"
             for arch in x86_64 arm64; do
               if [[ " $archs " != *" $arch "* ]]; then
@@ -314,21 +433,51 @@ jobs:
                 exit 1
               fi
             done
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app_path/Contents/Info.plist")" = net.noncore.tell
+            app_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app_path/Contents/Info.plist")"
+            if [ "$app_version" != "$VERSION" ]; then
+              echo "::error::$app_path has version $app_version, but Cargo.toml has $VERSION."
+              exit 1
+            fi
             codesign --verify --deep --strict --verbose=2 "$app_path"
-            xcrun stapler validate "$app_path"
-            spctl --assess --verbose --type exec "$app_path"
+            signature="$(codesign -dvv "$app_path" 2>&1)"
+            if ! grep -q '^Authority=Developer ID Application:' <<< "$signature"; then
+              echo "::error::$app_path is not signed with a Developer ID Application certificate."
+              exit 1
+            fi
           }
 
-          test -f "$DMG_PATH"
-          hdiutil attach "$DMG_PATH" -readonly -nobrowse -mountpoint "$MOUNT_POINT"
-          MOUNTED=1
-          test -L "$MOUNT_POINT/Applications"
-          test "$(readlink "$MOUNT_POINT/Applications")" = "/Applications"
-          verify_app "$MOUNT_POINT/tell.app"
+          test -f "$PKG_PATH"
+          pkgutil --check-signature "$PKG_PATH" | tee "$WORK_DIR/pkg-signature.txt"
+          grep -q 'Developer ID Installer:' "$WORK_DIR/pkg-signature.txt"
+          xcrun stapler validate "$PKG_PATH"
+          spctl --assess --verbose --type install "$PKG_PATH"
 
+          # .pkg が入れる .app（公証のチケットは .pkg に付くので、ここでは署名と中身を見る）
+          pkgutil --expand-full "$PKG_PATH" "$WORK_DIR/pkg"
+          PKG_APPS=0
+          while IFS= read -r app_path; do
+            verify_app "$app_path"
+            PKG_APPS=$((PKG_APPS + 1))
+          done < <(find "$WORK_DIR/pkg" -type d -name tell.app -prune)
+          if [ "$PKG_APPS" = 0 ]; then
+            echo "::error::$PKG_PATH has no tell.app."
+            exit 1
+          fi
+
+          # ポータブル版の .app（vpk は公証のチケットも付ける。#211）
           test -f "$ZIP_PATH"
-          ditto -x -k "$ZIP_PATH" "$EXTRACT_DIR"
-          verify_app "$EXTRACT_DIR/tell.app"
+          ditto -x -k "$ZIP_PATH" "$WORK_DIR/portable"
+          verify_app "$WORK_DIR/portable/tell.app"
+          xcrun stapler validate "$WORK_DIR/portable/tell.app"
+          spctl --assess --verbose --type exec "$WORK_DIR/portable/tell.app"
+
+      - name: Remove signing keychain
+        if: always() && steps.signing.outputs.keychain != ''
+        shell: bash
+        env:
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: security delete-keychain "$KEYCHAIN" || true
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
@@ -339,11 +488,113 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # 全 OS の成果物がそろってからアップロードし、Draft なら公開する。
+  build-windows:
+    name: Build Windows
+    needs: [create-release, check-version]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      DELTA_PLATFORMS: ${{ needs.create-release.outputs.delta_platforms }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-msvc
+          rustc --version
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install vpk
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet tool install --global vpk --version "$VPK_VERSION"
+
+      # アプリは更新を、この workflow を動かしたリポジトリの Release から取る
+      - name: Build
+        shell: bash
+        env:
+          TELL_UPDATE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p tell-app --target x86_64-pc-windows-msvc
+
+      # 前の版の Release に Windows の更新情報があれば、そのパッケージを取ってきて差分も作る
+      - name: Package
+        id: package
+        shell: pwsh
+        env:
+          # bash の手順からも読むので、ワークスペースの中の相対パスにする
+          OUTPUT_DIR: target/velopack/win
+          BASE_URL: ${{ needs.create-release.outputs.windows_base_url }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./packaging/windows/pack.ps1
+          "output_dir=$($env:OUTPUT_DIR)" >> $env:GITHUB_OUTPUT
+
+      # 成果物のファイル名は release-state.mjs の releaseAssets が唯一の定義元。
+      # その一覧に従って集め、vpk が作ったファイルと更新情報が一覧どおりであることを確かめる。
+      - name: Collect release assets
+        id: collect
+        shell: bash
+        env:
+          OUTPUT_DIR: ${{ steps.package.outputs.output_dir }}
+        run: |
+          set -euo pipefail
+          ASSETS=$(node .github/scripts/release-cli.mjs assets windows)
+          mkdir -p release-assets/windows
+          while IFS= read -r name; do
+            mv "$OUTPUT_DIR/$name" "release-assets/windows/$name"
+          done <<< "$ASSETS"
+          node .github/scripts/release-cli.mjs verify-update-info windows release-assets/windows
+          echo "zip=release-assets/windows/$(grep -m1 -- '-Portable\.zip$' <<< "$ASSETS")" >> "$GITHUB_OUTPUT"
+
+      # ポータブル版の tell.exe の版を確かめる（Setup.exe は署名していないので中身の形だけ）
+      - name: Verify packages
+        shell: pwsh
+        env:
+          ZIP_PATH: ${{ steps.collect.outputs.zip }}
+          EXTRACT_DIR: ${{ runner.temp }}/portable-win
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -Path $env:ZIP_PATH -DestinationPath $env:EXTRACT_DIR -Force
+          $Exes = @(Get-ChildItem -Path $env:EXTRACT_DIR -Recurse -Filter tell.exe)
+          if ($Exes.Count -eq 0) { throw "$($env:ZIP_PATH) に tell.exe がありません" }
+          foreach ($Exe in $Exes) {
+            $Info = $Exe.VersionInfo
+            $Info | Format-List FileName, ProductName, ProductVersion
+            if ($Info.ProductName -ne 'tell') { throw "ProductName が tell ではありません: $($Info.ProductName)" }
+            if (-not $Info.ProductVersion -or -not $Info.ProductVersion.StartsWith($env:VERSION)) {
+              throw "ProductVersion が $($env:VERSION) ではありません: $($Info.ProductVersion)"
+            }
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-build
+          path: release-assets/windows
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # 全 OS の成果物がそろってからアップロードし、Draft なら公開する。dry_run では動かさない。
   # Mac App Store 向けのジョブ（#183）は Apple 側の配布なので needs に含めない。
   upload-release:
     name: Upload and Publish Release
-    needs: [create-release, check-version, build-windows, build-macos]
+    needs: [create-release, check-version, build-windows, package-macos]
+    if: needs.create-release.outputs.mode != 'dry-run'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -351,6 +602,9 @@ jobs:
     concurrency:
       group: release-write
       cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      DELTA_PLATFORMS: ${{ needs.create-release.outputs.delta_platforms }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -371,21 +625,25 @@ jobs:
           name: macos-build
           path: release-assets/macos
 
-      # アップロードするファイルと順序を release-state.mjs の一覧から決める（本体が先、
+      # アップロードするファイルと順序を release-state.mjs の一覧から決める（パッケージが先、
       # 更新情報ファイルが最後）。書き込み権限を持つこのジョブでも更新情報を検証し直す。
       - name: Resolve and verify release assets
         id: assets
         shell: bash
         env:
-          VERSION: ${{ needs.check-version.outputs.version }}
-          ASSETS_FILE: ${{ runner.temp }}/assets.txt
+          BINARIES_FILE: ${{ runner.temp }}/binaries.txt
+          UPDATE_INFO_FILE: ${{ runner.temp }}/update-info.txt
         run: |
           set -euo pipefail
-          node .github/scripts/release-cli.mjs upload-list release-assets > "$ASSETS_FILE"
+          node .github/scripts/release-cli.mjs upload-list release-assets binaries > "$BINARIES_FILE"
+          node .github/scripts/release-cli.mjs upload-list release-assets update-info > "$UPDATE_INFO_FILE"
           for platform in windows macos; do
             node .github/scripts/release-cli.mjs verify-update-info "$platform" "release-assets/$platform"
           done
-          echo "file=$ASSETS_FILE" >> "$GITHUB_OUTPUT"
+          {
+            echo "binaries=$BINARIES_FILE"
+            echo "update_info=$UPDATE_INFO_FILE"
+          } >> "$GITHUB_OUTPUT"
 
       # 別の実行による付け替え・公開や、手での公開の後に古い成果物で上書きしないよう、
       # アップロードの直前に Release の状態を確かめる。
@@ -404,8 +662,8 @@ jobs:
           gh api --paginate --slurp "repos/$REPO/releases" > "$RELEASES_FILE"
           node .github/scripts/release-cli.mjs verify-upload
 
-      # 更新情報ファイルを先に消し、本体を上げ終えてから最後に上げ直す（上げ直しの途中で
-      # 古い latest*.yml が新しい本体を指して sha512 が食い違う時間を作らないため）。
+      # 更新情報ファイルを先に消し、パッケージを上げ終えてから最後に上げ直す（上げ直しの途中で
+      # 古い releases.*.json が新しいパッケージと食い違う時間を作らないため）。
       # Draft では、今回の一覧に無い古いアセットも消す。
       - name: Remove assets to be replaced
         shell: bash
@@ -414,7 +672,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           MODE: ${{ needs.create-release.outputs.mode }}
           TAG: ${{ needs.create-release.outputs.tag }}
-          VERSION: ${{ needs.check-version.outputs.version }}
           EXISTING_FILE: ${{ runner.temp }}/existing-assets.txt
         run: |
           set -euo pipefail
@@ -432,20 +689,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.create-release.outputs.tag }}
-          ASSETS_FILE: ${{ steps.assets.outputs.file }}
+          BINARIES_FILE: ${{ steps.assets.outputs.binaries }}
+          UPDATE_INFO_FILE: ${{ steps.assets.outputs.update_info }}
         run: |
           set -euo pipefail
-          # 本体は 1 回の呼び出しでまとめて（並列に）上げ、更新情報ファイルはその後に上げる
-          mapfile -t ASSETS < "$ASSETS_FILE"
-          BINARIES=()
-          UPDATE_INFO=()
-          for asset in "${ASSETS[@]}"; do
-            if [[ "$asset" == *.yml ]]; then
-              UPDATE_INFO+=("$asset")
-            else
-              BINARIES+=("$asset")
-            fi
-          done
+          # パッケージは 1 回の呼び出しでまとめて（並列に）上げ、更新情報ファイルはその後に上げる
+          mapfile -t BINARIES < "$BINARIES_FILE"
+          mapfile -t UPDATE_INFO < "$UPDATE_INFO_FILE"
           gh release upload "$TAG" "${BINARIES[@]}" --clobber
           gh release upload "$TAG" "${UPDATE_INFO[@]}" --clobber
 

@@ -19,55 +19,53 @@ function run(args, env = {}) {
 
 function writeAsset(path, contents) {
   writeFileSync(path, contents)
-  return { sha512: createHash('sha512').update(contents).digest('base64'), size: contents.length }
+  return {
+    sha1: createHash('sha1').update(contents).digest('hex').toUpperCase(),
+    sha256: createHash('sha256').update(contents).digest('hex').toUpperCase(),
+    size: contents.length
+  }
 }
 
-function writeWindowsAssets(root, version = '0.2.0') {
-  const windows = join(root, 'windows')
-  mkdirSync(windows, { recursive: true })
-  const main = `tell-${version}-win-setup.exe`
-  const exe = writeAsset(join(windows, main), 'installer')
-  writeAsset(join(windows, `${main}.blockmap`), 'blockmap')
+// vpk pack が出力するのと同じ形で、1 つの OS の成果物を書き出す
+function writePlatformAssets(root, platform, { version = '0.3.1', delta = false } = {}) {
+  const channel = platform === 'windows' ? 'win' : 'osx'
+  const prefix = platform === 'windows' ? `tell-${version}` : `tell-${version}-${channel}`
+  const target = join(root, platform)
+  mkdirSync(target, { recursive: true })
+  const installer = `tell-${channel}-Setup.${platform === 'windows' ? 'exe' : 'pkg'}`
+  const portable = `tell-${channel}-Portable.zip`
+  writeAsset(join(target, installer), 'installer')
+  writeAsset(join(target, portable), 'portable')
+  const packages = [{ Type: 'Full', FileName: `${prefix}-full.nupkg`, contents: 'full' }]
+  if (delta) packages.push({ Type: 'Delta', FileName: `${prefix}-delta.nupkg`, contents: 'delta' })
+  const feed = packages.map(({ Type, FileName, contents }) => {
+    const hash = writeAsset(join(target, FileName), contents)
+    return {
+      PackageId: 'tell',
+      Version: version,
+      Type,
+      FileName,
+      SHA1: hash.sha1,
+      SHA256: hash.sha256,
+      Size: hash.size,
+      NotesMarkdown: '',
+      NotesHtml: ''
+    }
+  })
+  // vpk は JSON に BOM を付けることがある
   writeFileSync(
-    join(windows, 'latest.yml'),
-    [
-      `version: ${version}`,
-      'files:',
-      `  - url: ${main}`,
-      `    sha512: ${exe.sha512}`,
-      `    size: ${exe.size}`,
-      `path: ${main}`,
-      `sha512: ${exe.sha512}`,
-      "releaseDate: '2026-10-03T00:00:00.000Z'"
-    ].join('\n')
+    join(target, `releases.${channel}.json`),
+    `\uFEFF${JSON.stringify({ Assets: feed })}`
   )
-  return windows
-}
-
-function writeMacAssets(root, version = '0.2.0') {
-  const macos = join(root, 'macos')
-  mkdirSync(macos, { recursive: true })
-  const zipName = `tell-${version}-universal-mac.zip`
-  const dmgName = `tell-${version}-universal-mac.dmg`
-  const zip = writeAsset(join(macos, zipName), 'zip')
-  const dmg = writeAsset(join(macos, dmgName), 'dmg')
-  writeAsset(join(macos, `${zipName}.blockmap`), 'blockmap')
   writeFileSync(
-    join(macos, 'latest-mac.yml'),
-    [
-      `version: ${version}`,
-      'files:',
-      `  - url: ${zipName}`,
-      `    sha512: ${zip.sha512}`,
-      `    size: ${zip.size}`,
-      `  - url: ${dmgName}`,
-      `    sha512: ${dmg.sha512}`,
-      `    size: ${dmg.size}`,
-      `path: ${zipName}`,
-      `sha512: ${zip.sha512}`
-    ].join('\n')
+    join(target, `assets.${channel}.json`),
+    JSON.stringify([
+      { RelativeFileName: installer, Type: 'Installer' },
+      { RelativeFileName: portable, Type: 'Portable' },
+      ...packages.map(({ Type, FileName }) => ({ RelativeFileName: FileName, Type }))
+    ])
   )
-  return macos
+  return target
 }
 
 function writeReleases(releases) {
@@ -87,73 +85,138 @@ beforeEach(() => {
 })
 
 describe('release-cli', () => {
-  it('prints the assets of a platform with the update info last', () => {
-    const result = run(['assets', 'windows'], { VERSION: '0.2.0' })
+  it('prints the assets of a platform with the update info and the vpk asset list last', () => {
+    const result = run(['assets', 'windows'], { VERSION: '0.3.0' })
     expect(result.status).toBe(0)
     expect(result.stdout.trim().split('\n')).toEqual([
-      'tell-0.2.0-win-setup.exe',
-      'tell-0.2.0-win-setup.exe.blockmap',
-      'latest.yml'
+      'tell-win-Setup.exe',
+      'tell-win-Portable.zip',
+      'tell-0.3.0-full.nupkg',
+      'releases.win.json',
+      'assets.win.json'
     ])
   })
 
-  it('verifies update info against the actual files', () => {
-    const windows = writeWindowsAssets(dir)
-    const result = run(['verify-update-info', 'windows', windows], { VERSION: '0.2.0' })
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain('Verified')
+  it('includes the delta package for the platforms in DELTA_PLATFORMS', () => {
+    const env = { VERSION: '0.3.1', DELTA_PLATFORMS: 'macos' }
+    expect(run(['assets', 'macos'], env).stdout).toContain('tell-0.3.1-osx-delta.nupkg')
+    expect(run(['assets', 'windows'], env).stdout).not.toContain('delta')
   })
 
-  it('fails when a file changed after the update info was written', () => {
-    const windows = writeWindowsAssets(dir)
-    writeFileSync(join(windows, 'tell-0.2.0-win-setup.exe'), 'tampered')
-    const result = run(['verify-update-info', 'windows', windows], { VERSION: '0.2.0' })
+  it('rejects an unknown platform in DELTA_PLATFORMS', () => {
+    const result = run(['assets', 'macos'], { VERSION: '0.3.1', DELTA_PLATFORMS: 'linux' })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('::error::Unknown platform: linux')
+  })
+
+  it('verifies update info against the actual files', () => {
+    for (const platform of ['windows', 'macos']) {
+      const target = writePlatformAssets(dir, platform, { delta: true })
+      const result = run(['verify-update-info', platform, target], {
+        VERSION: '0.3.1',
+        DELTA_PLATFORMS: 'windows macos'
+      })
+      expect(result.stderr).toBe('')
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain('Verified')
+    }
+  })
+
+  it('fails when a package changed after the update info was written', () => {
+    const windows = writePlatformAssets(dir, 'windows')
+    writeFileSync(join(windows, 'tell-0.3.1-full.nupkg'), 'tampered')
+    const result = run(['verify-update-info', 'windows', windows], { VERSION: '0.3.1' })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('::error::Update info does not match the contents')
   })
 
-  it('verifies the macOS update info, including the DMG entry', () => {
-    const macos = writeMacAssets(dir)
-    expect(run(['verify-update-info', 'macos', macos], { VERSION: '0.2.0' }).status).toBe(0)
-    writeFileSync(join(macos, 'tell-0.2.0-universal-mac.dmg'), 'tampered')
-    const result = run(['verify-update-info', 'macos', macos], { VERSION: '0.2.0' })
+  it('fails when vpk did not build the expected delta', () => {
+    const macos = writePlatformAssets(dir, 'macos')
+    writeFileSync(join(macos, 'tell-0.3.1-osx-delta.nupkg'), 'delta')
+    const result = run(['verify-update-info', 'macos', macos], {
+      VERSION: '0.3.1',
+      DELTA_PLATFORMS: 'macos'
+    })
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('does not match the contents of tell-0.2.0-universal-mac.dmg')
+    expect(result.stderr).toContain('::error::vpk built')
   })
 
   it('fails when an expected asset is missing', () => {
-    const result = run(['verify-update-info', 'windows', dir], { VERSION: '0.2.0' })
+    const result = run(['verify-update-info', 'windows', dir], { VERSION: '0.3.1' })
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('::error::Missing release asset')
   })
 
-  it('lists every binary before any update info file', () => {
-    writeWindowsAssets(dir)
-    const macos = join(dir, 'macos')
-    mkdirSync(macos)
-    for (const name of [
-      'tell-0.2.0-universal-mac.dmg',
-      'tell-0.2.0-universal-mac.zip',
-      'tell-0.2.0-universal-mac.zip.blockmap',
-      'latest-mac.yml'
-    ]) {
-      writeFileSync(join(macos, name), name)
-    }
-    const result = run(['upload-list', dir], { VERSION: '0.2.0' })
-    expect(result.status).toBe(0)
-    const names = result.stdout.trim().split('\n')
-    expect(names.slice(-2)).toEqual([
-      join(dir, 'windows', 'latest.yml'),
-      join(macos, 'latest-mac.yml')
+  it('lists the packages and the update info files separately', () => {
+    writePlatformAssets(dir, 'windows')
+    writePlatformAssets(dir, 'macos', { delta: true })
+    const env = { VERSION: '0.3.1', DELTA_PLATFORMS: 'macos' }
+
+    const binaries = run(['upload-list', dir, 'binaries'], env)
+    expect(binaries.status).toBe(0)
+    expect(binaries.stdout.trim().split('\n')).toEqual([
+      join(dir, 'windows', 'tell-win-Setup.exe'),
+      join(dir, 'windows', 'tell-win-Portable.zip'),
+      join(dir, 'windows', 'tell-0.3.1-full.nupkg'),
+      join(dir, 'macos', 'tell-osx-Setup.pkg'),
+      join(dir, 'macos', 'tell-osx-Portable.zip'),
+      join(dir, 'macos', 'tell-0.3.1-osx-full.nupkg'),
+      join(dir, 'macos', 'tell-0.3.1-osx-delta.nupkg')
     ])
-    expect(names).toHaveLength(7)
+
+    const updateInfo = run(['upload-list', dir, 'update-info'], env)
+    expect(updateInfo.stdout.trim().split('\n')).toEqual([
+      join(dir, 'windows', 'releases.win.json'),
+      join(dir, 'macos', 'releases.osx.json')
+    ])
   })
 
-  it('fails to list uploads when an asset is missing', () => {
-    writeWindowsAssets(dir)
-    const result = run(['upload-list', dir], { VERSION: '0.2.0' })
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain('::error::Missing release asset')
+  it('fails to list uploads when an asset is missing or the kind is unknown', () => {
+    writePlatformAssets(dir, 'windows')
+    const missing = run(['upload-list', dir, 'binaries'], { VERSION: '0.3.1' })
+    expect(missing.status).toBe(1)
+    expect(missing.stderr).toContain('::error::Missing release asset')
+
+    const unknown = run(['upload-list', dir, 'all'], { VERSION: '0.3.1' })
+    expect(unknown.status).toBe(1)
+    expect(unknown.stderr).toContain('::error::Unknown upload kind: all')
+  })
+
+  it('writes the base release and the URLs to take the previous packages from', () => {
+    const base = readOutput()
+    execFileSync(process.execPath, [CLI, 'base'], {
+      env: {
+        PATH: process.env.PATH,
+        VERSION: '0.3.1',
+        REPO: 'owner/tell',
+        RELEASES_FILE: writeReleases([
+          { tag_name: 'v0.3.0', draft: false, assets: [{ name: 'releases.osx.json' }] },
+          { tag_name: 'v0.2.2', draft: false, assets: [{ name: 'latest-mac.yml' }] }
+        ]),
+        GITHUB_OUTPUT: base.output
+      }
+    })
+    expect(base.read()).toBe(
+      [
+        'base_tag=v0.3.0',
+        'delta_platforms=macos',
+        'windows_base_url=',
+        'macos_base_url=https://github.com/owner/tell/releases/download/v0.3.0',
+        ''
+      ].join('\n')
+    )
+
+    const none = readOutput()
+    execFileSync(process.execPath, [CLI, 'base'], {
+      env: {
+        PATH: process.env.PATH,
+        VERSION: '0.3.0',
+        REPO: 'owner/tell',
+        RELEASES_FILE: writeReleases([]),
+        GITHUB_OUTPUT: none.output
+      }
+    })
+    expect(none.read()).toBe('base_tag=\ndelta_platforms=\nwindows_base_url=\nmacos_base_url=\n')
   })
 
   it('writes verify-upload results for a draft and for the manual release event', () => {
@@ -217,13 +280,22 @@ describe('release-cli', () => {
 
   it('prints the assets to delete from a draft', () => {
     const existing = join(dir, 'existing.txt')
-    writeFileSync(existing, 'latest.yml\ntell-0.2.0-win.exe\ntell-0.2.0-win-setup.exe\n')
-    const result = run(['assets-to-delete'], {
-      MODE: 'draft',
-      VERSION: '0.2.0',
-      EXISTING_FILE: existing
-    })
-    expect(result.stdout.trim().split('\n')).toEqual(['latest.yml', 'tell-0.2.0-win.exe'])
+    writeFileSync(
+      existing,
+      'releases.osx.json\ntell-0.3.1-osx-delta.nupkg\ntell-0.3.1-osx-full.nupkg\nlatest.yml\n'
+    )
+    const env = { MODE: 'draft', VERSION: '0.3.1', EXISTING_FILE: existing }
+    expect(run(['assets-to-delete'], env).stdout.trim().split('\n')).toEqual([
+      'releases.osx.json',
+      'tell-0.3.1-osx-delta.nupkg',
+      'latest.yml'
+    ])
+    // 差分を作ったときは、前の実行の差分を消さずに上書きする
+    expect(
+      run(['assets-to-delete'], { ...env, DELTA_PLATFORMS: 'macos' })
+        .stdout.trim()
+        .split('\n')
+    ).toEqual(['releases.osx.json', 'latest.yml'])
   })
 
   it('writes resolve results to GITHUB_OUTPUT', () => {
