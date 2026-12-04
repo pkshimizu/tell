@@ -73,7 +73,7 @@ export global SettingsState {
     in property <RepositoryListStatus> repository-status;
     in property <[RepositoryChoice]> repositories;
 
-    // アップデートのカード（更新の処理は #219 でつなぐ）
+    // アップデートのカード（更新の処理は crates/tell-app の updater.rs）
     in property <UpdatePhase> update-phase: UpdatePhase.idle;
     // ダウンロード中・準備できた版
     in property <string> update-version;

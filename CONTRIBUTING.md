@@ -162,8 +162,9 @@ Electron 版の設定フォルダ（`tell/`）とは分けている。
 ### 動かす・確かめる
 
 ```bash
-# ウィンドウが開く。開発のビルドでは、サイドバーの Debug（虫のアイコン）に共通の部品の見本があり、
-# テーマを切り替えてライト / ダークの見た目を確かめられる
+# ウィンドウが開く。開発のビルドでは、サイドバーの Debug（虫のアイコン。Cmd/Ctrl+Shift+D でも開く）に
+# Debug Store ビューア（settings.json の中身。秘密の値は伏せる。設定フォルダを開ける）と共通の部品の
+# 見本があり、テーマを切り替えてライト / ダークの見た目を確かめられる
 # 起動時に設定とログのフォルダをログに出す
 # 注意: Electron 版の設定があると取り込む（PAT は Keychain / 資格情報マネージャーに置く）
 $ cargo run
@@ -189,6 +190,23 @@ $ open target/macos/tell.app
 Info.plist は `packaging/macos/Info.plist.in` から作り、bundle ID は `net.noncore.tell`、版は
 `Cargo.toml` の `[workspace.package]` の version を入れる。Universal にする・署名する・Velopack で包む
 のは配布の Issue で足す。
+
+### アプリ内アップデート（Velopack）
+
+`crates/tell-app/src/updater.rs` が Velopack で更新する（#219）。Velopack を使うのはこのファイルだけ。
+
+- 更新するのは、Velopack でインストールしたリリースのビルドだけ。開発のビルド（`cargo run`）と、
+  Velopack でインストールしていないもの（`target/release/tell` を直接動かしたときなど）は更新せず、
+  設定の画面のアップデートのカードに理由を出す
+- 更新は `https://github.com/pkshimizu/tell/releases/latest/download/` から取る。テスト用の Release で
+  確かめるときは、ビルドのときに `TELL_UPDATE_REPO=owner/name` を指定すると、そのリポジトリから取る
+- Cargo のフィーチャー: `velopack`（既定）で Velopack を入れる。Mac App Store 版（#180）は
+  `--no-default-features --features mas` でビルドし、Velopack を入れない（`--features mas` だけでは、
+  既定の `velopack` と重なるのでビルドをエラーにしている）
+
+```bash
+$ cargo clippy -p tell-app --all-targets --no-default-features --features mas -- -D warnings
+```
 
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。

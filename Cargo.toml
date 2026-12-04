@@ -40,6 +40,8 @@ arboard = { version = "3", default-features = false }
 tempfile = "3"
 # 登録したアカウントの ID（#220）
 uuid = { version = "1", features = ["v4"] }
+# アプリ内アップデート（#219）。#211 で確かめた版。tell-app の velopack のフィーチャーでだけ入れる
+velopack = "1.2.161"
 
 [workspace.lints.rust]
 # forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない

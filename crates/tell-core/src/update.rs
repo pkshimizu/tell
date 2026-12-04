@@ -155,6 +155,12 @@ pub fn should_prompt_restart(status: &UpdateStatus, dismissed_version: Option<&s
     }
 }
 
+/// 準備できた更新を適用するか（Restart now と、アプリの終了のとき）。`applying` は、もう適用を
+/// 始めたか（Restart now で始めた、または終了の処理が先に適用した）。同じ更新を二重に適用しない。
+pub fn should_apply_update(status: &UpdateStatus, applying: bool) -> bool {
+    matches!(status, UpdateStatus::Ready { .. }) && !applying
+}
+
 /// 状態ごとの監視時間。確認中とダウンロード中（進捗が止まった時間）だけを見る。
 ///
 /// 通信はスリープ明けなどで応答が返らないまま止まることがある。確認中・ダウンロード中のまま
@@ -188,6 +194,136 @@ pub fn resolve_unsupported_reason(environment: UpdateEnvironment) -> Option<Unsu
         Some(UnsupportedReason::NotInstalled)
     } else {
         None
+    }
+}
+
+/// 起動してから最初に確認するまでの時間。
+pub const INITIAL_CHECK_DELAY: Duration = Duration::from_secs(10);
+/// 定期の確認の間隔。
+pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// 監視時間が過ぎたときのエラーの文言（Electron 版の `update-service.ts` と同じ）。
+pub const TIMEOUT_MESSAGE: &str = "The update did not respond. Restart tell and try again.";
+
+/// 確認を始めたきっかけ。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckSource {
+    /// 起動のあとと定期の確認
+    Automatic,
+    /// 設定の画面の Check for updates
+    Manual,
+}
+
+/// 確認（とそれに続くダウンロード）の 1 回分を見分ける番号。
+pub type RunId = u64;
+
+/// 確認の 1 回分を見分け、更新の処理から届いた出来事を、状態遷移（[`reduce_update`]）に渡す形にする。
+///
+/// 監視時間で打ち切った回の処理は止められない（Velopack の呼び出しは戻るまで待つ）ため、あとから
+/// 届いた古い回の出来事は捨てる。そうしないと、失敗にしたあとで確認中やダウンロード中に戻ってしまう。
+///
+/// 打ち切った回の処理は、戻るまで Velopack のロックを持ち続ける。その間に新しい回を始めると
+/// ロックを取れずに失敗するので、処理が戻る（[`UpdateRuns::finish`]）までは新しい回を始めない。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateRuns {
+    /// 今の回の番号。どの回も始めていなければ `None`
+    current: Option<RunId>,
+    /// 処理がまだ戻っていない回（打ち切った回も含む）。無ければ `None`
+    working: Option<RunId>,
+    next: RunId,
+    source: CheckSource,
+}
+
+impl Default for UpdateRuns {
+    fn default() -> Self {
+        Self {
+            current: None,
+            working: None,
+            next: 1,
+            source: CheckSource::Automatic,
+        }
+    }
+}
+
+impl UpdateRuns {
+    /// 確認を始める。始めてよい状態（[`should_check`]）で、前の回の処理が戻っていれば、新しい回の
+    /// 番号を返し、それまでの回の出来事は以後捨てる。始めてはいけなければ `None`（今の回はそのまま）。
+    pub fn start(&mut self, status: &UpdateStatus, source: CheckSource) -> Option<RunId> {
+        if !should_check(status) || self.working.is_some() {
+            return None;
+        }
+        let run = self.next;
+        self.next += 1;
+        self.current = Some(run);
+        self.working = Some(run);
+        self.source = source;
+        Some(run)
+    }
+
+    /// 回 `run` の処理が戻った（成功・失敗・打ち切りのどれでも）。以後、新しい回を始められる。
+    pub fn finish(&mut self, run: RunId) {
+        if self.working == Some(run) {
+            self.working = None;
+        }
+    }
+
+    /// 回 `run` の処理から届いた出来事を、状態遷移に渡す出来事にする。今の回でなければ `None`。
+    ///
+    /// エラーは、自動の確認なら `quiet` にする（確認の段階のエラーを表示に残さない。Electron 版と同じ）。
+    pub fn accept(&self, run: RunId, event: UpdateEvent) -> Option<UpdateEvent> {
+        if self.current != Some(run) {
+            return None;
+        }
+        Some(self.with_source(event))
+    }
+
+    /// 監視時間が過ぎた。今の回を打ち切り（以後その回の出来事は捨てる）、失敗の出来事を返す。
+    pub fn time_out(&mut self) -> UpdateEvent {
+        self.current = None;
+        self.with_source(UpdateEvent::Error {
+            message: TIMEOUT_MESSAGE.to_owned(),
+            quiet: false,
+        })
+    }
+
+    fn with_source(&self, event: UpdateEvent) -> UpdateEvent {
+        match event {
+            UpdateEvent::Error { message, .. } => UpdateEvent::Error {
+                message,
+                quiet: self.source == CheckSource::Automatic,
+            },
+            other => other,
+        }
+    }
+}
+
+/// 更新を取る GitHub のリポジトリの既定の値。
+pub const DEFAULT_UPDATE_REPOSITORY: &str = "pkshimizu/tell";
+
+/// Velopack の HTTP の取得元（`HttpSource`）に渡す URL。最新の Release のアセットを見る（#211）。
+///
+/// `repository` はビルドのときに `TELL_UPDATE_REPO` で替えられる（テスト用の Release で確かめるため）。
+/// 空なら既定のリポジトリにする。`owner/name` の形でなければエラー。
+pub fn update_feed_url(repository: Option<&str>) -> Result<String, String> {
+    let repository = match repository.map(str::trim) {
+        None | Some("") => DEFAULT_UPDATE_REPOSITORY,
+        Some(value) => value,
+    };
+    // URL に埋め込むので、区切りや空白を含むものは受け付けない
+    let valid_part = |part: &str| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    match repository.split_once('/') {
+        Some((owner, name)) if valid_part(owner) && valid_part(name) => Ok(format!(
+            "https://github.com/{owner}/{name}/releases/latest/download"
+        )),
+        _ => Err(format!(
+            "TELL_UPDATE_REPO must be in the form owner/name: {repository}"
+        )),
     }
 }
 
@@ -534,6 +670,195 @@ mod tests {
             }),
             Some(UnsupportedReason::NotInstalled)
         );
+    }
+
+    // UpdateRuns
+
+    #[test]
+    fn starts_a_run_only_when_a_check_is_allowed() {
+        let mut runs = UpdateRuns::default();
+        for status in [UpdateStatus::Checking, downloading(), ready()] {
+            assert_eq!(runs.start(&status, CheckSource::Manual), None, "{status:?}");
+        }
+        let first = runs.start(&UpdateStatus::Idle, CheckSource::Automatic);
+        runs.finish(first.unwrap());
+        let second = runs.start(&UpdateStatus::UpToDate, CheckSource::Manual);
+        assert!(first.is_some());
+        assert!(second.is_some());
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn does_not_start_while_a_timed_out_run_is_still_working() {
+        let mut runs = UpdateRuns::default();
+        let stuck = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        let event = runs.time_out();
+        let status = reduce_update(downloading(), event);
+        assert!(should_check(&status));
+        // 打ち切った回の処理が戻るまでは、手動でも自動でも始めない（Velopack のロックを持っている）
+        assert_eq!(runs.start(&status, CheckSource::Manual), None);
+        assert_eq!(runs.start(&status, CheckSource::Automatic), None);
+
+        runs.finish(stuck);
+        let next = runs.start(&status, CheckSource::Manual);
+        assert!(next.is_some());
+        assert_ne!(next, Some(stuck));
+    }
+
+    #[test]
+    fn finishing_an_older_run_does_not_release_the_current_one() {
+        let mut runs = UpdateRuns::default();
+        let first = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        runs.finish(first);
+        let second = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        // 古い回の終わりが重ねて届いても、今の回が動いている間は始めない
+        runs.finish(first);
+        assert_eq!(runs.start(&UpdateStatus::Idle, CheckSource::Manual), None);
+        runs.finish(second);
+        assert!(
+            runs.start(&UpdateStatus::Idle, CheckSource::Manual)
+                .is_some()
+        );
+    }
+
+    // should_apply_update
+
+    #[test]
+    fn applies_a_ready_update_only_once() {
+        assert!(should_apply_update(&ready(), false));
+        assert!(!should_apply_update(&ready(), true));
+    }
+
+    #[test]
+    fn does_not_apply_unless_an_update_is_ready() {
+        for status in [
+            UpdateStatus::Idle,
+            UpdateStatus::Checking,
+            UpdateStatus::UpToDate,
+            downloading(),
+            error_status("offline"),
+            UpdateStatus::Unsupported {
+                reason: UnsupportedReason::NotInstalled,
+            },
+        ] {
+            assert!(!should_apply_update(&status, false), "{status:?}");
+        }
+    }
+
+    #[test]
+    fn refusing_to_start_keeps_the_current_run() {
+        let mut runs = UpdateRuns::default();
+        let run = runs
+            .start(&UpdateStatus::Idle, CheckSource::Automatic)
+            .unwrap();
+        assert_eq!(
+            runs.start(&UpdateStatus::Checking, CheckSource::Manual),
+            None
+        );
+        assert_eq!(
+            runs.accept(run, error("offline", false)),
+            Some(error("offline", true))
+        );
+    }
+
+    #[test]
+    fn accepts_events_of_the_current_run_only() {
+        let mut runs = UpdateRuns::default();
+        assert_eq!(runs.accept(1, UpdateEvent::UpdateNotAvailable), None);
+        let old = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        runs.finish(old);
+        let new = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        assert_eq!(runs.accept(old, available("0.3.0")), None);
+        assert_eq!(
+            runs.accept(new, available("0.3.0")),
+            Some(available("0.3.0"))
+        );
+        assert_eq!(runs.accept(new, progress(10.0)), Some(progress(10.0)));
+    }
+
+    #[test]
+    fn makes_errors_of_automatic_checks_quiet() {
+        let mut runs = UpdateRuns::default();
+        let run = runs
+            .start(&UpdateStatus::Idle, CheckSource::Automatic)
+            .unwrap();
+        assert_eq!(
+            runs.accept(run, error("offline", false)),
+            Some(error("offline", true))
+        );
+        runs.finish(run);
+        let run = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        assert_eq!(
+            runs.accept(run, error("offline", true)),
+            Some(error("offline", false))
+        );
+    }
+
+    #[test]
+    fn timing_out_discards_later_events_of_the_run() {
+        let mut runs = UpdateRuns::default();
+        let run = runs
+            .start(&UpdateStatus::Idle, CheckSource::Manual)
+            .unwrap();
+        assert_eq!(runs.time_out(), error(TIMEOUT_MESSAGE, false));
+        assert_eq!(runs.accept(run, available("0.3.0")), None);
+        assert_eq!(runs.accept(run, downloaded("0.3.0")), None);
+        runs.finish(run);
+
+        // 自動の確認の打ち切りは quiet（確認中なら Idle に戻り、表示に残らない）
+        let run = runs
+            .start(&UpdateStatus::Idle, CheckSource::Automatic)
+            .unwrap();
+        let event = runs.time_out();
+        assert_eq!(event, error(TIMEOUT_MESSAGE, true));
+        assert_eq!(
+            reduce_update(UpdateStatus::Checking, event.clone()),
+            UpdateStatus::Idle
+        );
+        // ダウンロード中の打ち切りは、自動の確認でも表示する
+        assert_eq!(
+            reduce_update(downloading(), event),
+            error_status(TIMEOUT_MESSAGE)
+        );
+        assert_eq!(runs.accept(run, UpdateEvent::UpdateNotAvailable), None);
+    }
+
+    // update_feed_url
+
+    #[test]
+    fn feed_url_defaults_to_the_main_repository() {
+        let expected = "https://github.com/pkshimizu/tell/releases/latest/download";
+        assert_eq!(update_feed_url(None).unwrap(), expected);
+        assert_eq!(update_feed_url(Some("  ")).unwrap(), expected);
+    }
+
+    #[test]
+    fn feed_url_uses_the_given_repository() {
+        assert_eq!(
+            update_feed_url(Some(" someone/tell-test.1 ")).unwrap(),
+            "https://github.com/someone/tell-test.1/releases/latest/download"
+        );
+    }
+
+    #[test]
+    fn feed_url_rejects_malformed_repositories() {
+        for repository in [
+            "tell", "/tell", "owner/", "a/b/c", "a b/c", "a/b?x=1", "../b", "a/..", "a/.",
+        ] {
+            assert!(update_feed_url(Some(repository)).is_err(), "{repository}");
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
-// 開発ビルドだけで出す画面。今は共通の部品の見本（ライト / ダークで見た目を確かめる）。
-// Store の中身の表示は #219 で足す。開発用の画面なので、文言は翻訳しない。
+// 開発ビルドだけで出す画面。Debug Store ビューア（settings.json の中身。Cmd/Ctrl+Shift+D でも開く）と、
+// 共通の部品の見本（ライト / ダークで見た目を確かめる）。開発用の画面なので、文言は翻訳しない。
 import { Surface, TScrollView, TCard, TBox, TDivider } from "../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../components/text.slint";
 import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
@@ -11,6 +11,9 @@ import { TDialog, TToast, ToastSeverity, TLinearProgress, TSpinner } from "../co
 import { TTooltip } from "../components/tooltip.slint";
 import { Actions } from "../components/actions.slint";
 import { ThemeMode } from "../theme.slint";
+import { DebugState } from "debug/debug-state.slint";
+
+export { DebugState }
 
 export component DebugScreen inherits Surface {
     in property <ThemeMode> theme-mode;
@@ -31,6 +34,70 @@ export component DebugScreen inherits Surface {
     TScrollView {
         width: root.width;
         height: root.height;
+        TText {
+            text: "Debug Store Viewer";
+            variant: TextVariant.title;
+        }
+
+        TCard {
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                TButton {
+                    text: "Reload";
+                    clicked => {
+                        DebugState.reload-store();
+                    }
+                }
+
+                TButton {
+                    text: "Open settings folder";
+                    enabled: DebugState.settings-path != "";
+                    clicked => {
+                        DebugState.open-settings-folder();
+                    }
+                }
+
+                TButton {
+                    text: "Copy";
+                    clicked => {
+                        Actions.copy-text(DebugState.store-json);
+                    }
+                }
+            }
+
+            TText {
+                text: DebugState.settings-path != "" ? DebugState.settings-path : "The settings folder is unknown, so settings are not saved.";
+                variant: TextVariant.caption;
+                tone: TextTone.secondary;
+                wrap: word-wrap;
+            }
+        }
+
+        TCard {
+            TText {
+                text: "settings.json";
+                variant: TextVariant.subtitle;
+            }
+
+            TBox {
+                TText {
+                    text: DebugState.store-json;
+                    font-family: "monospace";
+                    wrap: word-wrap;
+                    overflow: clip;
+                    vertical-alignment: top;
+                }
+            }
+
+            TText {
+                text: "Press Cmd/Ctrl+Shift+D to open this screen. Tokens are stored in the credential store, not in settings.json, and secret values are masked.";
+                variant: TextVariant.caption;
+                tone: TextTone.secondary;
+                wrap: word-wrap;
+            }
+        }
+
         TText {
             text: "Components";
             variant: TextVariant.title;
