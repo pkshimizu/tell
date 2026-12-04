@@ -97,17 +97,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .inspect_err(|error| eprintln!("ログを始められません: {error}"))
             .ok()
     });
-    let startup = match (&dirs, app_dirs::electron_dir()) {
-        (Some(dirs), Some(electron_dir)) => {
+    let startup = match &dirs {
+        Some(dirs) => {
             tracing::info!("設定フォルダ: {}", dirs.config.display());
             tracing::info!("ログフォルダ: {}", dirs.logs.display());
+            // Mac App Store 版（#180）は Electron 版の設定を取り込まない（Sandbox の外を読めない）
+            let electron_dir = migration::electron_dir_to_import(app_dirs::electron_dir());
             Some(migration::load_settings(
                 &dirs.config,
-                &electron_dir,
+                electron_dir.as_deref(),
                 &KeyringStore,
             ))
         }
-        _ => {
+        None => {
             eprintln!("ホームフォルダが分からないため、設定フォルダを決められません");
             None
         }

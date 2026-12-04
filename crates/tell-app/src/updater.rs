@@ -36,13 +36,20 @@ pub use backend::Backend;
 
 /// 起動のときに、更新するかどうかを決める。更新するなら、Velopack の窓口も返す。
 pub fn prepare() -> (UpdateStatus, Option<Arc<Backend>>) {
-    let is_dev = cfg!(debug_assertions);
-    let is_mas = cfg!(feature = "mas");
+    resolve(cfg!(debug_assertions), cfg!(feature = "mas"), Backend::new)
+}
+
+/// [`prepare`] の中身。`new_backend` は Velopack の窓口を作る（テストで差し替える）。
+fn resolve(
+    is_dev: bool,
+    is_mas: bool,
+    new_backend: impl FnOnce() -> Result<Backend, String>,
+) -> (UpdateStatus, Option<Arc<Backend>>) {
     // 開発ビルドと MAS 版では、Velopack を呼ばない
     let backend = if is_dev || is_mas {
         None
     } else {
-        Backend::new()
+        new_backend()
             .inspect_err(|error| tracing::info!("Velopack is not available: {error}"))
             .ok()
     };
@@ -448,5 +455,61 @@ mod backend {
         pub fn apply_after_exit(&self, _restart: bool) -> Result<(), String> {
             match *self {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tell_core::update::UnsupportedReason;
+
+    use super::*;
+
+    fn must_not_call_velopack() -> Result<Backend, String> {
+        panic!("Velopack must not be called")
+    }
+
+    #[test]
+    fn the_mas_build_leaves_updates_to_the_app_store() {
+        // リリースのビルドでも、MAS 版は Velopack を呼ばず、アップデートのカードに App Store を案内する
+        let (status, backend) = resolve(false, true, must_not_call_velopack);
+        assert_eq!(
+            status,
+            UpdateStatus::Unsupported {
+                reason: UnsupportedReason::Mas
+            }
+        );
+        assert!(backend.is_none());
+    }
+
+    #[test]
+    fn development_builds_do_not_call_velopack() {
+        let (status, backend) = resolve(true, false, must_not_call_velopack);
+        assert_eq!(
+            status,
+            UpdateStatus::Unsupported {
+                reason: UnsupportedReason::Development
+            }
+        );
+        assert!(backend.is_none());
+    }
+
+    #[test]
+    fn a_release_build_without_velopack_does_not_update() {
+        let (status, backend) = resolve(false, false, || Err("not installed".to_owned()));
+        assert_eq!(
+            status,
+            UpdateStatus::Unsupported {
+                reason: UnsupportedReason::NotInstalled
+            }
+        );
+        assert!(backend.is_none());
+    }
+
+    /// `mas` のフィーチャーでは Velopack が入らず、窓口を作れない。
+    #[test]
+    #[cfg(feature = "mas")]
+    fn the_mas_build_has_no_velopack_backend() {
+        assert!(Backend::new().is_err());
+        assert!(prepare().1.is_none());
     }
 }

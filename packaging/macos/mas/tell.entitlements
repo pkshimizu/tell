@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac App Store 版（#180）の entitlements（packaging/macos/mas/build-pkg.sh が codesign に渡す）。
+  - app-sandbox: Mac App Store のアプリは App Sandbox で動かす
+  - network.client: GitHub の API との通信（外へ出る接続だけ。待ち受けはしない）
+  com.apple.application-identifier と com.apple.developer.team-identifier は、Provisioning Profile から
+  取ってスクリプトが足す（チーム ID をリポジトリに書かない）。
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+</dict>
+</plist>

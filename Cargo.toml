@@ -11,6 +11,9 @@ version = "0.2.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
+authors = ["shimizu kenji"]
+homepage = "https://tell.noncore.net"
+repository = "https://github.com/pkshimizu/tell"
 publish = false
 
 [workspace.dependencies]
