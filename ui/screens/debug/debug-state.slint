@@ -1,0 +1,13 @@
+// Debug の画面と Rust（crates/tell-app の debug_store.rs）をつなぐ global。開発ビルドだけで使う。
+
+export global DebugState {
+    // settings.json の中身（整形した JSON。PAT などの秘密の値は伏せてある）
+    in property <string> store-json;
+    // settings.json の場所。設定フォルダが分からなければ空
+    in property <string> settings-path;
+
+    // 中身を読み直す
+    callback reload-store();
+    // 設定フォルダを OS のファイルマネージャーで開く
+    callback open-settings-folder();
+}

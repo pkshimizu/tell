@@ -14,6 +14,10 @@ export global AppState {
     in property <string> version;
     // 再起動すれば更新できるか（サイドバーに Update のボタンを出す）
     in property <bool> update-ready;
+    // 再起動のダイアログ（Restart now / Later）を出すか。Later を選んだ版では出さない
+    in property <bool> restart-prompt;
+    // 準備できた版（v を付けない）
+    in property <string> ready-version;
     in property <ThemeMode> theme-mode: ThemeMode.system;
     // macOS ではメニューをシステムのメニューバーに出す
     in property <bool> show-menu-bar;
@@ -21,6 +25,10 @@ export global AppState {
     callback navigate(screen: Screen);
     callback select-theme(mode: ThemeMode);
     callback quit();
+    // 準備できた更新を適用して再起動する
+    callback restart-to-update();
+    // 再起動のダイアログで Later を選んだ（終了するときに適用する）
+    callback postpone-restart(version: string);
 }
 
 // トーストの種類。Rust はこれと値（URL・login など）を渡す。
@@ -43,6 +51,10 @@ export enum ToastKind {
     github-failed,
     credential-failed,
     settings-not-saved,
+    // アップデートの適用を始められなかった（再起動しなかった）
+    update-install-failed,
+    // Debug Store ビューアで設定フォルダを開けなかった
+    open-folder-failed,
 }
 
 export global ToastState {
@@ -127,6 +139,12 @@ export global Messages {
                 return @tr("Settings could not be saved, so this change will be lost when tell restarts.");
             }
             return @tr("Failed to save settings: {}", value);
+        }
+        if kind == ToastKind.update-install-failed {
+            return @tr("Could not install the update: {}", value);
+        }
+        if kind == ToastKind.open-folder-failed {
+            return @tr("Failed to open the folder: {}", value);
         }
         return @tr("Failed to open the link: {}", value);
     }

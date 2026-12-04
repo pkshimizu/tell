@@ -4,7 +4,7 @@
 //! [`ViewState::apply`] に通す。画面（Slint）には、ここで決めた値を渡す。
 
 use crate::settings::ThemeMode;
-use crate::update::{UpdateEvent, UpdateStatus, reduce_update};
+use crate::update::{UpdateEvent, UpdateStatus, reduce_update, should_prompt_restart};
 
 /// サイドバーで切り替える画面。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,8 @@ pub enum ViewEvent {
     SystemAppearance { dark: bool },
     /// アプリ内アップデートの出来事
     Update(UpdateEvent),
+    /// 再起動のダイアログで Later を選んだ。その版では再び聞かない（終了するときに適用する）
+    PostponeRestart { version: String },
 }
 
 /// 画面の状態。
@@ -41,6 +43,8 @@ pub struct ViewState {
     /// OS の外観。まだ分からなければ `None`
     system_dark: Option<bool>,
     update: UpdateStatus,
+    /// 再起動のダイアログで Later を選んだ版
+    postponed_version: Option<String>,
 }
 
 impl ViewState {
@@ -52,6 +56,7 @@ impl ViewState {
             theme,
             system_dark: None,
             update,
+            postponed_version: None,
         }
     }
 
@@ -73,6 +78,7 @@ impl ViewState {
             ViewEvent::Update(event) => {
                 self.update = reduce_update(self.update.clone(), event);
             }
+            ViewEvent::PostponeRestart { version } => self.postponed_version = Some(version),
         }
         *self != before
     }
@@ -116,6 +122,12 @@ impl ViewState {
     /// サイドバーに Update のボタンを出すか（再起動すれば更新できるとき）。
     pub fn shows_update_button(&self) -> bool {
         matches!(self.update, UpdateStatus::Ready { .. })
+    }
+
+    /// 再起動のダイアログ（Restart now / Later）を出すか。準備できた版について、まだ Later を
+    /// 選んでいなければ出す。
+    pub fn prompts_restart(&self) -> bool {
+        should_prompt_restart(&self.update, self.postponed_version.as_deref())
     }
 }
 
@@ -241,6 +253,57 @@ mod tests {
                 version: "0.3.0".to_owned()
             }
         );
+    }
+
+    fn ready_view(version: &str) -> ViewState {
+        let mut view = state(false);
+        view.apply(ViewEvent::Update(UpdateEvent::CheckStarted));
+        view.apply(ViewEvent::Update(UpdateEvent::UpdateAvailable {
+            version: version.to_owned(),
+        }));
+        view.apply(ViewEvent::Update(UpdateEvent::UpdateDownloaded {
+            version: version.to_owned(),
+        }));
+        view
+    }
+
+    #[test]
+    fn prompts_restart_once_an_update_is_ready() {
+        let mut view = state(false);
+        assert!(!view.prompts_restart());
+        view.apply(ViewEvent::Update(UpdateEvent::CheckStarted));
+        view.apply(ViewEvent::Update(UpdateEvent::UpdateAvailable {
+            version: "0.3.0".to_owned(),
+        }));
+        assert!(!view.prompts_restart());
+        assert!(ready_view("0.3.0").prompts_restart());
+    }
+
+    #[test]
+    fn later_stops_prompting_for_the_same_version_but_keeps_the_button() {
+        let mut view = ready_view("0.3.0");
+        assert!(view.apply(ViewEvent::PostponeRestart {
+            version: "0.3.0".to_owned(),
+        }));
+        assert!(!view.prompts_restart());
+        // サイドバーの Update と、設定の Restart to update からは更新できる
+        assert!(view.shows_update_button());
+        // 同じ版を選び直しても変わらない
+        assert!(!view.apply(ViewEvent::PostponeRestart {
+            version: "0.3.0".to_owned(),
+        }));
+    }
+
+    #[test]
+    fn prompts_again_for_another_version() {
+        let mut view = ready_view("0.3.0");
+        view.apply(ViewEvent::PostponeRestart {
+            version: "0.3.0".to_owned(),
+        });
+        view.apply(ViewEvent::Update(UpdateEvent::UpdateDownloaded {
+            version: "0.3.1".to_owned(),
+        }));
+        assert!(view.prompts_restart());
     }
 
     #[test]
