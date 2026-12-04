@@ -1161,6 +1161,21 @@ mod tests {
             .0,
             UpdatePhase::UnsupportedNotInstalled
         );
+        // Mac App Store 版: 「Updates are delivered through the Mac App Store.」を出す
+        assert_eq!(
+            update_card_of(&UpdateStatus::Unsupported {
+                reason: UnsupportedReason::Mas
+            }),
+            (
+                UpdatePhase::UnsupportedMas,
+                String::new(),
+                0.0,
+                String::new()
+            )
+        );
+        assert!(!should_check(&UpdateStatus::Unsupported {
+            reason: UnsupportedReason::Mas
+        }));
         assert_eq!(
             update_card_of(&UpdateStatus::Downloading {
                 version: "0.3.0".into(),
