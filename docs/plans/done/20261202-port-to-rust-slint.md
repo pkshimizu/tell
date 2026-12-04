@@ -7,8 +7,9 @@
 
 Electron + React で作った tell を、Rust と Slint で作り直す。画面は macOS と Windows で共通にし、
 両方を同じリリースで出す。**今の機能をそのまま移す**ことを目的とし、移植の間は機能を足さない。
-既存ユーザーの設定（GitHub アカウント・PAT・監視リポジトリ・表示設定）を引き継ぎ、Electron 版から
-アプリ内アップデートで移れるようにする。以後の自動更新は Velopack で行う。
+既存ユーザーの設定（GitHub アカウント・PAT・監視リポジトリ・表示設定）を引き継ぐ（Electron 版から
+アプリ内アップデートで移すブリッジは、移行する利用者がいないので行わない。#209）。Rust 版の自動更新は
+Velopack で行う。
 
 あわせて、ボード「Tell」の Backlog に残っている Issue（13 件）を Rust + Slint を前提にした内容に
 書き換える。移植（パート A）が終わったら、書き換えた Issue を進める（パート B）。パート A の作りは、
@@ -118,8 +119,8 @@ Electron + React で作った tell を、Rust と Slint で作り直す。画面
 - macOS と Windows を同じリリースで出す。Electron 版は、このリリースで役目を終える。
 - Electron 版の設定（アカウント・PAT・リポジトリ・テーマ・並べ替え・更新間隔）を初回起動時に
   自動で取り込む（macOS / Windows の両方）。
-- Electron 版の利用者（v0.2.0 以降。macOS は `/Applications` で使っている人）が、アプリ内
-  アップデートで新しい版に移れる。
+- ~~Electron 版の利用者（v0.2.0 以降。macOS は `/Applications` で使っている人）が、アプリ内
+  アップデートで新しい版に移れる。~~ → 移行する利用者がいないので行わない（#209）。
 - 以後の自動更新は Velopack で行い、更新の動き（確認のタイミング、裏でのダウンロード、
   Restart now / Later、終了時の適用）と画面は今と同じにする。
 - リリースの手順（Prepare Release → リリース PR → Release workflow）は変えない。
@@ -250,24 +251,16 @@ Electron + React で作った tell を、Rust と Slint で作り直す。画面
 
 ## Electron 版からの移行（ブリッジ）
 
-Electron 版のアプリ内アップデートで、Rust 版のインストーラー / アプリを入れてもらう。切り替えの
-リリースには、Velopack の更新ファイルと一緒に、Electron 版が読む `latest-mac.yml` / `latest.yml` も
-置く。
+**行わない（#209 で決めた）。** Electron 版から Rust 版へ移る利用者がいないため。切り替えのリリースには
+Electron 版が読む `latest-mac.yml` / `latest.yml` を置かず、ブリッジ用インストーラーも作らない。
+Electron 版を使っていた人がいても、Rust 版を手で入れ直してもらう（v0.1.0 以前の利用者と同じ扱い）。
+README では「Electron 版をアンインストールして（設定フォルダは残る）、Rust 版を入れる」よう案内する。
+Windows ではインストール先が違う（Electron 版は `%LocalAppData%\Programs\tell`、Rust 版は
+`%LocalAppData%\tell`）ので、消さないと両方が残る。また、Electron 版は 0.3.0 以降の Release に
+`latest.yml` / `latest-mac.yml` が無いため、更新の確認に失敗し続ける。
 
-- **macOS**: electron-updater（Squirrel.Mac）は `latest-mac.yml` が指す ZIP の中の `.app` を、
-  今のアプリと**同じ designated requirement**（bundle ID `net.noncore.tell` + 同じ Team ID の
-  Developer ID 署名）を満たすか確かめてから入れ替える。Rust 版の `.app`（Velopack の管理用のファイルを
-  含む）を同じ ID と証明書で署名して ZIP にすれば、入れ替えられる見込み。入れ替わったあと、Velopack が
-  そのアプリを「インストール済み」と見なして次の更新ができるかも確かめる。
-- **Windows**: electron-updater は `latest.yml` が指すインストーラーを、サイレント実行の引数を付けて
-  起動する。そこで、Velopack の `Setup.exe` をサイレントで実行し、Electron 版を消す小さな
-  「ブリッジ用インストーラー」（NSIS）を作り、`latest.yml` から指す。`Setup.exe` が Electron の
-  引数のままで動くなら、ブリッジ用インストーラーは要らない（ステップ 0 で確かめる）。Electron 版の
-  アンインストールでは設定フォルダ（`%APPDATA%\tell`）が消えないことも確かめる。
-- **うまくいかなかったとき**: 切り替えの直前に、最後の Electron 版を出す。その版で、新しい版の
-  ダウンロードページを案内するダイアログを出す。
-- ブリッジ用のファイルは、Electron 版の利用者がいなくなったと判断できるまで作り続ける
-  （目安は切り替えのリリースから半年）。v0.1.0 以前の利用者は、今と同じく手で入れ直してもらう。
+当初は、Electron 版のアプリ内アップデート（macOS は Squirrel.Mac、Windows は NSIS のインストーラー）で
+Rust 版に入れ替える計画だった。Electron 版の設定の取り込み（#215 で作った）は、そのまま残す。
 
 ## Backlog の Issue の移行
 
@@ -314,7 +307,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 | ステップ                                                     | Issue | 依存（blocked by） |
 | ------------------------------------------------------------ | ----- | ------------------ |
 | 0-1 ブリッジの検証の準備（エージェント）                     | #226  | なし               |
-| 0-1 ブリッジの検証（人、`manual`）                           | #209  | #226               |
+| ~~0-1 ブリッジの検証（人、`manual`）~~ 取りやめ              | #209  | #226               |
 | 0-2 Slint の試作（エージェント）                             | #227  | なし               |
 | 0-2 Slint の検証（人、`manual`）                             | #210  | #227               |
 | 0-3 Velopack のスクリプトと試験用の workflow（エージェント） | #228  | なし               |
@@ -328,7 +321,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 | 7 PR 一覧の画面                                              | #218  | #214、#216、#217   |
 | 8 設定の画面                                                 | #220  | #216、#217         |
 | 9 自動更新と Debug ビューア                                  | #219  | #211、#215、#217   |
-| 10 パッケージ作りとリリースの workflow                       | #221  | #209、#211、#219   |
+| 10 パッケージ作りとリリースの workflow                       | #221  | #211、#219         |
 | 11 突き合わせと切り替えのリリース                            | #222  | #218、#220、#221   |
 | 12 後片付けとドキュメント                                    | #223  | #222               |
 
@@ -340,8 +333,8 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
    GraphQL の応答は、今の実装で取った実際の JSON（個人の情報を消したもの）をテストのデータにする。
    そして変換の結果が今と同じになることを確かめる。
 3. 最初に、結果によって計画が変わる 3 点（ブリッジ、Slint で足りるか、Velopack の署名と CI）を
-   検証する（ステップ 0）。
-4. 画面がそろったら、リリースの workflow を Rust のビルドに差し替え、ブリッジ用のファイルも作る。
+   検証する（ステップ 0）。ブリッジは、移行する利用者がいないので取りやめた（#209）。
+4. 画面がそろったら、リリースの workflow を Rust のビルドに差し替える。
    macOS と Windows を同じリリースで出し、Electron 版のコードを消す。
 5. Backlog の Issue は、パート A に着手する前に書き換えておく（ステップ B-1）。古い本文のまま
    Electron 版で着手されないようにするため。
@@ -360,10 +353,11 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 
 結果をそれぞれ Issue に残し、必要ならこのプランを直す。
 
-1. **ブリッジ**: テスト用のリポジトリ（または fork）の Release に、Velopack で作った「Hello World」の
+1. ~~**ブリッジ**: テスト用のリポジトリ（または fork）の Release に、Velopack で作った「Hello World」の
    Rust アプリと、それを指す `latest-mac.yml` / `latest.yml` を置く。`publish` をそのリポジトリに
    向けた Electron 版から、macOS と Windows のそれぞれで、入れ替わって起動し、そのあと Velopack の
-   更新も受け取れることを確かめる。Windows はブリッジ用インストーラーが要るかも決める。
+   更新も受け取れることを確かめる。Windows はブリッジ用インストーラーが要るかも決める。~~
+   → 移行する利用者がいないので取りやめた（#209）。準備した試作（#226）は #223 で消す。
 2. **Slint で足りるか**: 100 件ほどの PR カード（アバター付き）を並べたときの描画とスクロール、
    ツリーのインデント、モーダルとトースト、macOS の `MenuBar`、ウィンドウの位置とディスプレイの取得
    （winit）、日本語の入力（IME）、ライト / ダークの切り替えとシステムへの追従を試す。足りない
@@ -472,8 +466,6 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
     する。止まったときに備えて `timeout-minutes` を付ける。公証は `.app` と `.pkg` でそれぞれ 30 秒ほど。
 - Windows のジョブ: `cargo build --release` → `vpk pack` → `Setup.exe` とポータブル版。
 - 差分の更新のため、pack の前に前の版のパッケージを取ってくる。
-- ブリッジ用のファイル: macOS の `.app` の ZIP と `latest-mac.yml`、Windows のブリッジ用
-  インストーラー（ステップ 0 の結果しだい）と `latest.yml`。作るスクリプトにテストを付ける。
 - 検証: `codesign --verify --deep --strict`、`spctl`、`stapler validate`、`pkgutil --check-signature`、
   Universal であること、バージョンが `Cargo.toml` と同じこと、更新情報が指すファイルがそろっていること。
 - `release-state.mjs` の `releaseAssets` を新しい成果物に合わせ、テストを直す。
@@ -484,8 +476,10 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 
 - 「移植する機能の一覧」を上から順に、Electron 版と並べて確かめる（macOS と Windows、ライト /
   ダーク、アカウント 2 つ、認証エラー、レート制限、PR が無い、リポジトリが未登録、スタックした PR）。
-- テスト用の Release で、Electron 版（v0.2.x）からの入れ替わりと設定の取り込みを、両方の OS で
-  確かめる。続けて、Rust 版から次の Rust 版への Velopack の更新を確かめる。
+- Electron 版の設定がある状態で Rust 版を入れ、設定の取り込みを両方の OS で確かめる。Electron 版を
+  アンインストールしたあとでも、設定フォルダ（Windows では `%APPDATA%\tell`）が残り、取り込めることも
+  確かめる。続けて、
+  テスト用の Release で、Rust 版から次の Rust 版への Velopack の更新を確かめる。
 - 切り替えのリリースまでに、README に Slint の「Made with Slint」のバッジを置き（Slint のライセンスの
   表示。#211 で決めた）、macOS のダウンロードの案内を `.pkg` を先に、ポータブル版（ZIP）も並べる形に
   直す。Rust 版を配る最初のリリースなので、ステップ 12 の書き直しを待たない。
@@ -500,7 +494,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
   リリースの成果物）、CLAUDE.md（Rust / Slint の構成とコーディングの決まり、`ui/screens` は
   `ui/components` だけを使う決まり）、`docs/rules/testing.md`（`cargo test`）を書き直す。
   #208 の Drizzle / SQLite の記述もここで消す。
-- ブリッジ用のファイルは、切り替えのリリースから半年を目安に作るのをやめる。
+- ステップ 0 の試作を消す（`spikes/`、`.github/workflows/spike-*.yml`）。
 
 ## 実装ステップ（パート B: Backlog の Issue の移行と実装）
 
@@ -536,8 +530,6 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
   `.github/scripts/release-state.mjs`（とテスト）、README、CONTRIBUTING、CLAUDE.md、`docs/rules/`、
   利用者の設定の保存先とインストール先、GitHub の Issue 13 件（本文・依存関係・ボードの位置）。
 - リスクと対策:
-  - **Electron 版から入れ替われない**: ステップ 0 で最初に確かめる。だめなら、最後の Electron 版で
-    新しい版のダウンロードを案内する。
   - **Slint で今の画面を再現しきれない**（モーダル、ツリー、アバターの多いリスト、macOS の
     メニュー、日本語の入力など）: ステップ 0 で試し、必要なら見た目を少し変える。合格の基準は
     「機能と情報が同じ」とし、レイアウト（3 列のカード、ツリー、色の区分）はそろえる。
@@ -547,7 +539,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
     リリース版は同じ証明書で署名するので出ない。ローカルの開発ビルドでは出ることがあるので、
     CONTRIBUTING に書く。
   - **インストール先と形式が変わる**: macOS は DMG から `.pkg` に、Windows はインストール先が変わる。
-    README と LP で案内し、ブリッジで古い版を消す。
+    README と LP で案内する（Electron 版を消してから Rust 版を入れる。「Electron 版からの移行」の節）。
   - **Velopack の署名に要る証明書が増える**: Developer ID Installer の証明書は、#211 で用意して
     登録した（`CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD`）。
   - **2 つのコードを持つ期間の負担**: 移植の間、Electron 版には不具合の修正だけを入れる。
@@ -560,7 +552,7 @@ Electron 版のアプリ内アップデートで、Rust 版のインストーラ
 
 ## 未確定事項（ステップ 0 で決める）
 
-- Windows でブリッジ用インストーラーが要るかどうか。
+- ~~Windows でブリッジ用インストーラーが要るかどうか~~ → ブリッジ自体を行わない（#209）。
 - ~~Velopack の更新の取得元~~ → HTTP の取得元で `latest/download` を見る（#211）。
 - Slint の `MenuBar` で macOS の Edit メニュー（Undo / Redo など）をどこまで出せるか。
 - ウィンドウの位置の復元に、winit からどこまでディスプレイの情報を取れるか。
