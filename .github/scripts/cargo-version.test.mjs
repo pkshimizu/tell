@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  bumpVersion,
   lockedVersions,
   setLockedVersions,
   setWorkspaceVersion,
@@ -139,6 +140,26 @@ describe('setLockedVersions', () => {
   })
 })
 
+describe('bumpVersion', () => {
+  it('bumps one component and resets the lower ones', () => {
+    expect(bumpVersion('0.2.2', 'patch')).toBe('0.2.3')
+    expect(bumpVersion('0.2.2', 'minor')).toBe('0.3.0')
+    expect(bumpVersion('0.2.2', 'major')).toBe('1.0.0')
+    expect(bumpVersion('0.9.9', 'minor')).toBe('0.10.0')
+  })
+
+  it('rejects an unknown kind', () => {
+    expect(() => bumpVersion('0.2.2', 'prerelease')).toThrow('Unknown bump kind')
+    expect(() => bumpVersion('0.2.2', undefined)).toThrow('Unknown bump kind')
+  })
+
+  it('rejects versions that are not x.y.z', () => {
+    for (const version of ['0.2', '0.3.0-beta.1', 'v0.2.2', undefined]) {
+      expect(() => bumpVersion(version, 'patch')).toThrow('must be x.y.z')
+    }
+  })
+})
+
 describe('cargo-version.mjs CLI', () => {
   let dir
 
@@ -179,5 +200,39 @@ describe('cargo-version.mjs CLI', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('::error::Cargo.lock must list')
     expect(readFileSync(join(dir, 'Cargo.toml'), 'utf8')).toBe(TOML)
+  })
+
+  it('prints the workspace version of Cargo.toml, a given file or stdin', () => {
+    expect(run(['get']).stdout).toBe('0.2.2\n')
+    writeFileSync(join(dir, 'Other.toml'), setWorkspaceVersion(TOML, '0.1.0'))
+    expect(run(['get', 'Other.toml']).stdout).toBe('0.1.0\n')
+    const result = spawnSync(process.execPath, [CLI, 'get', '-'], {
+      input: setWorkspaceVersion(TOML, '0.2.1'),
+      encoding: 'utf8'
+    })
+    expect(result.stdout).toBe('0.2.1\n')
+  })
+
+  it('fails to get the version when [workspace.package] has none', () => {
+    writeFileSync(join(dir, 'Cargo.toml'), '[workspace]\n')
+    const result = run(['get'])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('::error::Cargo.toml has no version')
+  })
+
+  it('bumps the version in Cargo.toml and Cargo.lock and prints it', () => {
+    const result = run(['bump', 'minor'])
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe('0.3.0\n')
+    expect(workspaceVersion(readFileSync(join(dir, 'Cargo.toml'), 'utf8'))).toBe('0.3.0')
+    expect(readFileSync(join(dir, 'Cargo.lock'), 'utf8')).toBe(setLockedVersions(LOCK, '0.3.0'))
+  })
+
+  it('writes nothing when the bump kind is unknown', () => {
+    const result = run(['bump', 'huge'])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('::error::Unknown bump kind')
+    expect(readFileSync(join(dir, 'Cargo.toml'), 'utf8')).toBe(TOML)
+    expect(readFileSync(join(dir, 'Cargo.lock'), 'utf8')).toBe(LOCK)
   })
 })

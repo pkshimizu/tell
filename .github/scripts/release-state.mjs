@@ -66,7 +66,7 @@ function requireNewerThanPublished(version, releases) {
  * 戻り値の action: 'skip' | 'create' | 'retarget'
  */
 export function resolveRelease({ mode, version, previousVersion, releases }) {
-  if (!parseVersion(version)) throw new Error(`Invalid package.json version: ${version}`)
+  if (!parseVersion(version)) throw new Error(`Invalid Cargo.toml version: ${version}`)
   const tag = `v${version}`
 
   // バージョンを上げていない push（依存更新や、リリース PR の revert）では何もしない
@@ -130,7 +130,7 @@ export function verifyUpload({ mode, tag, sha, releases }) {
 
   if (mode === 'event') {
     if (release.draft) throw new Error(`Release ${tag} is still a draft.`)
-    // electron-updater は v 形式のタグを前提にするため、旧形式のタグには成果物を上げない
+    // 前の版のパッケージは v{version} のタグの Release から取るため、旧形式のタグには成果物を上げない
     if (!/^v\d/.test(tag)) throw new Error(`Release ${tag} does not use the v{version} tag format.`)
     return { publish: false, latest: false }
   }
@@ -189,82 +189,159 @@ export function branchExistsIn(refs, branch) {
 /** Release に成果物を載せる OS。 */
 export const PLATFORMS = ['windows', 'macos']
 
+/** Velopack の packId（vpk pack --packId）。アプリの更新の確認もこの名前で探す。 */
+export const PACK_ID = 'tell'
+
+/** OS ごとの Velopack のチャンネル。アプリ（velopack クレート）の既定のチャンネルと同じにする。 */
+export const CHANNELS = { windows: 'win', macos: 'osx' }
+
+/** Velopack の更新情報のうち、Release に置くパッケージの種類（assets.{channel}.json の Type）。 */
+const PACKAGE_TYPES = ['Installer', 'Portable', 'Full', 'Delta']
+
 /**
- * Release に載せる成果物のファイル名。ワークフロー側の唯一の定義元で、electron-builder の
- * artifactName との一致は release-state.test.mjs で確かめる。
- * 更新情報ファイル（updateInfo）は、参照先の本体より後にアップロードする。
+ * Release に載せる成果物のファイル名。ワークフロー側の唯一の定義元で、vpk が実際に作った
+ * ファイル（assets.{channel}.json）との一致は、アップロードの前に verifyBuiltAssets で確かめる。
+ * - installer / portable: 手で入れるためのもの（Setup.pkg / Setup.exe とポータブル版）
+ * - full / delta: アプリ内アップデートで取るパッケージ。delta は前の版から差分を作ったときだけ
+ * - updateInfo: 更新情報（releases.{channel}.json）。参照先のパッケージより後にアップロードする
+ * Windows の既定のチャンネル（win）では、vpk は nupkg の名前にチャンネルを入れない（#211 で確かめた）。
  */
-export function releaseAssets(platform, version) {
+export function releaseAssets(platform, version, { delta = false } = {}) {
   if (!parseVersion(version)) throw new Error(`Invalid version: ${version}`)
-  if (platform === 'windows') {
-    const main = `tell-${version}-win-setup.exe`
-    return { main, binaries: [main, `${main}.blockmap`], updateInfo: 'latest.yml' }
+  const channel = CHANNELS[platform]
+  if (!channel) throw new Error(`Unknown platform: ${platform}`)
+  const installer = `${PACK_ID}-${channel}-Setup.${platform === 'windows' ? 'exe' : 'pkg'}`
+  const portable = `${PACK_ID}-${channel}-Portable.zip`
+  const prefix =
+    platform === 'windows' ? `${PACK_ID}-${version}` : `${PACK_ID}-${version}-${channel}`
+  const full = `${prefix}-full.nupkg`
+  const deltaName = delta ? `${prefix}-delta.nupkg` : null
+  return {
+    channel,
+    installer,
+    portable,
+    full,
+    delta: deltaName,
+    binaries: [installer, portable, full, ...(deltaName ? [deltaName] : [])],
+    updateInfo: `releases.${channel}.json`,
+    buildInfo: `assets.${channel}.json`
   }
-  if (platform === 'macos') {
-    const main = `tell-${version}-universal-mac.zip`
-    return {
-      main,
-      binaries: [`tell-${version}-universal-mac.dmg`, main, `${main}.blockmap`],
-      updateInfo: 'latest-mac.yml'
-    }
-  }
-  throw new Error(`Unknown platform: ${platform}`)
-}
-
-function unquote(value) {
-  const trimmed = value.trim()
-  const quoted = /^(['"])(.*)\1$/.exec(trimmed)
-  return quoted ? quoted[2] : trimmed
-}
-
-/**
- * electron-builder が書き出す latest.yml / latest-mac.yml を読む。
- * 依存を持たないため、この形式（トップレベルのキーと files の配列）に限って行単位で解釈する。
- */
-export function parseUpdateInfo(text) {
-  const info = { files: [] }
-  let current = null
-  let inFiles = false
-  for (const line of text.split(/\r?\n/)) {
-    const entry = /^ {2}- (\w+): (.*)$/.exec(line)
-    const field = /^ {4}(\w+): (.*)$/.exec(line)
-    const top = /^(\w+):(?: (.*))?$/.exec(line)
-    if (inFiles && entry) {
-      current = { [entry[1]]: unquote(entry[2]) }
-      info.files.push(current)
-    } else if (inFiles && field && current) {
-      current[field[1]] = unquote(field[2])
-    } else if (top) {
-      inFiles = top[1] === 'files'
-      current = null
-      if (!inFiles && top[2] !== undefined) info[top[1]] = unquote(top[2])
-    }
-  }
-  return info
 }
 
 /**
- * 更新情報ファイルが、今回のバージョンと実際のファイル（sha512・サイズ）を指しているかを確かめる。
- * actualFiles: ファイル名 → { sha512, size }（存在するファイルだけ）
+ * 差分を作る OS の一覧（ワークフローの出力。空白区切り）を読む。知らない OS は受け付けない。
  */
-export function verifyUpdateInfo(info, { version, main, actualFiles }) {
-  if (info.version !== version) {
-    throw new Error(`Update info version ${info.version} does not match ${version}.`)
+export function parseDeltaPlatforms(text) {
+  const platforms = (text ?? '').split(/\s+/).filter(Boolean)
+  for (const platform of platforms) {
+    if (!PLATFORMS.includes(platform)) throw new Error(`Unknown platform: ${platform}`)
   }
-  if (info.path !== main) throw new Error(`Update info path ${info.path} is not ${main}.`)
-  if (!info.files.some((file) => file.url === main)) {
-    throw new Error(`Update info files do not include ${main}.`)
+  return platforms
+}
+
+/** OS ごとの成果物。deltaPlatforms に入っている OS だけ差分を含める。 */
+export function platformAssets(version, deltaPlatforms = []) {
+  return PLATFORMS.map((platform) => ({
+    platform,
+    ...releaseAssets(platform, version, { delta: deltaPlatforms.includes(platform) })
+  }))
+}
+
+/**
+ * 差分の更新を作るために、前の版のパッケージを取ってくる Release を決める。
+ * 公開済みで今回より古い版のうち最大のもの。その Release に更新情報（releases.{channel}.json）が
+ * ある OS だけ差分を作る（Electron 版の Release には無い）。
+ * 戻り値: { tag: string | null, deltaPlatforms: string[] }
+ */
+export function packageBase(releases, version) {
+  if (!parseVersion(version)) throw new Error(`Invalid version: ${version}`)
+  let base = null
+  for (const release of releases) {
+    const releaseVersion = tagVersion(release.tag_name)
+    if (release.draft || !releaseVersion || compareVersions(releaseVersion, version) >= 0) continue
+    if (!base || compareVersions(releaseVersion, tagVersion(base.tag_name)) > 0) base = release
   }
-  for (const file of info.files) {
-    const actual = actualFiles[file.url]
-    if (!actual) throw new Error(`Update info refers to a missing file: ${file.url}`)
-    if (file.sha512 !== actual.sha512 || Number(file.size) !== actual.size) {
-      throw new Error(`Update info does not match the contents of ${file.url}.`)
+  if (!base) return { tag: null, deltaPlatforms: [] }
+  const names = (base.assets ?? []).map((asset) => asset.name)
+  return {
+    tag: base.tag_name,
+    deltaPlatforms: PLATFORMS.filter((platform) =>
+      names.includes(`releases.${CHANNELS[platform]}.json`)
+    )
+  }
+}
+
+/**
+ * vpk が作ったファイルの一覧（assets.{channel}.json）が、releaseAssets の名前と同じかを確かめる。
+ * 名前の規則が vpk の版で変わったときや、差分ができなかったときに、アップロードの前に止める。
+ */
+export function verifyBuiltAssets(builtAssets, assets) {
+  if (!Array.isArray(builtAssets)) throw new Error(`${assets.buildInfo} is not a list.`)
+  const built = builtAssets
+    .filter((asset) => PACKAGE_TYPES.includes(asset.Type))
+    .map((asset) => asset.RelativeFileName)
+    .sort()
+  const expected = [...assets.binaries].sort()
+  if (built.join('\n') !== expected.join('\n')) {
+    throw new Error(
+      `vpk built [${built.join(', ')}], but the release expects [${expected.join(', ')}].`
+    )
+  }
+}
+
+/**
+ * 更新情報（releases.{channel}.json）が、今回のパッケージを正しく指しているかを確かめる。
+ * - 今回の版の項目は、完全なパッケージ（と、差分を作ったときは差分）だけで、名前が releaseAssets と同じ
+ * - 今回の版の項目が指すファイルがあり、サイズとハッシュ（SHA1 と、あれば SHA256）が実物と同じ
+ * - 今回より新しい版の項目が無く、packId がすべて同じ
+ * 前の版の項目（vpk download で取ってきた分）は前の Release にあるので、ファイルは確かめない。
+ * actualFiles: ファイル名 → { sha1, sha256, size }（存在するファイルだけ。ハッシュは 16 進）
+ */
+export function verifyUpdateInfo(feed, { version, assets, actualFiles }) {
+  if (!feed || !Array.isArray(feed.Assets)) {
+    throw new Error(`${assets.updateInfo} has no Assets list.`)
+  }
+  for (const entry of feed.Assets) {
+    if (entry.PackageId !== PACK_ID) {
+      throw new Error(`${assets.updateInfo} has a package of ${entry.PackageId}, not ${PACK_ID}.`)
+    }
+    if (!parseVersion(entry.Version)) {
+      throw new Error(`${assets.updateInfo} has an invalid version: ${entry.Version}`)
+    }
+    if (compareVersions(entry.Version, version) > 0) {
+      throw new Error(`${assets.updateInfo} has ${entry.Version}, newer than ${version}.`)
     }
   }
-  const mainFile = info.files.find((file) => file.url === main)
-  if (info.sha512 !== mainFile.sha512) {
-    throw new Error(`Update info sha512 does not match the entry for ${main}.`)
+
+  const current = feed.Assets.filter((entry) => entry.Version === version)
+  const expected = [
+    { Type: 'Full', FileName: assets.full },
+    ...(assets.delta ? [{ Type: 'Delta', FileName: assets.delta }] : [])
+  ]
+  const describe = (entries) =>
+    entries
+      .map(({ Type, FileName }) => `${Type} ${FileName}`)
+      .sort()
+      .join(', ')
+  if (describe(current) !== describe(expected)) {
+    throw new Error(
+      `${assets.updateInfo} lists [${describe(current)}] for ${version}, ` +
+        `but the release expects [${describe(expected)}].`
+    )
+  }
+
+  for (const entry of current) {
+    const actual = actualFiles[entry.FileName]
+    if (!actual) throw new Error(`Update info refers to a missing file: ${entry.FileName}`)
+    const sameHash = (expectedHash, actualHash) =>
+      typeof expectedHash === 'string' && expectedHash.toLowerCase() === actualHash.toLowerCase()
+    if (
+      Number(entry.Size) !== actual.size ||
+      !sameHash(entry.SHA1, actual.sha1) ||
+      (entry.SHA256 && !sameHash(entry.SHA256, actual.sha256))
+    ) {
+      throw new Error(`Update info does not match the contents of ${entry.FileName}.`)
+    }
   }
 }
 
@@ -275,19 +352,21 @@ export function assetNames(assets) {
 
 /**
  * 全 OS の成果物を、アップロードする順（全 OS の本体 → 全 OS の更新情報ファイル）に並べる。
- * 更新情報ファイルが、参照先の本体より先に公開済み Release に現れないようにするため。
+ * 更新情報ファイルが、参照先のパッケージより先に公開済み Release に現れないようにするため。
  */
-export function uploadOrder(version) {
-  const all = PLATFORMS.map((platform) => ({ platform, ...releaseAssets(platform, version) }))
+export function uploadOrder(version, deltaPlatforms = []) {
+  const all = platformAssets(version, deltaPlatforms)
   return [
-    ...all.flatMap(({ platform, binaries }) => binaries.map((name) => ({ platform, name }))),
-    ...all.map(({ platform, updateInfo }) => ({ platform, name: updateInfo }))
+    ...all.flatMap(({ platform, binaries }) =>
+      binaries.map((name) => ({ platform, name, updateInfo: false }))
+    ),
+    ...all.map(({ platform, updateInfo }) => ({ platform, name: updateInfo, updateInfo: true }))
   ]
 }
 
 /**
  * アップロード前に Release から削除するアセット。
- * - 更新情報ファイルは常に削除し、本体を上げ終えてから最後に上げ直す（再実行で sha512 が
+ * - 更新情報ファイルは常に削除し、本体を上げ終えてから最後に上げ直す（再実行で中身が
  *   食い違う時間を作らないため）
  * - draft モードでは、今回の一覧に無い古いアセット（前の実行やファイル名変更の名残）も消す
  */

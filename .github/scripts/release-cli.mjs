@@ -6,13 +6,18 @@
 //   node .github/scripts/release-cli.mjs <command> [args...]
 //
 //   resolve                         MODE, VERSION, PREVIOUS_VERSION, RELEASES_FILE
+//   base                            VERSION, REPO, RELEASES_FILE  差分の元にする Release
+//                                   （base_tag, delta_platforms, <platform>_base_url）
 //   verify-upload                   MODE, TAG, SHA, RELEASES_FILE
 //   verify-prepare                  CURRENT_VERSION, VERSION, BRANCH, RELEASES_FILE,
 //                                   OPEN_PRS_FILE, BRANCH_REFS_FILE
-//   assets <platform>               VERSION                 ファイル名を 1 行ずつ出す
-//   verify-update-info <platform> <dir>  VERSION            成果物と latest*.yml を照合する
-//   upload-list <root>              VERSION                 アップロードするパスを順に出す
-//   assets-to-delete                MODE, VERSION, EXISTING_FILE
+//   assets <platform>               VERSION, DELTA_PLATFORMS ファイル名を 1 行ずつ出す（vpk の assets.*.json を含む）
+//   verify-update-info <platform> <dir>  VERSION, DELTA_PLATFORMS  成果物と releases.*.json を照合する
+//   upload-list <root> <kind>       VERSION, DELTA_PLATFORMS アップロードするパスを順に出す
+//                                   （kind: binaries = パッケージ、update-info = 更新情報ファイル）
+//   assets-to-delete                MODE, VERSION, DELTA_PLATFORMS, EXISTING_FILE
+//
+// DELTA_PLATFORMS は差分を作った OS の空白区切りの一覧（base の delta_platforms）。
 
 import { createHash } from 'node:crypto'
 import { appendFileSync, createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
@@ -24,17 +29,21 @@ import {
   branchExistsIn,
   flattenPages,
   latestPublished,
-  parseUpdateInfo,
+  packageBase,
+  parseDeltaPlatforms,
+  platformAssets,
   releaseAssets,
   resolveRelease,
   uploadOrder,
+  verifyBuiltAssets,
   verifyPrepare,
   verifyUpdateInfo,
   verifyUpload
 } from './release-state.mjs'
 
 function readJson(path) {
-  return JSON.parse(readFileSync(path, 'utf8'))
+  // vpk は JSON の先頭に BOM を付けることがあるので外して読む
+  return JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
 }
 
 function readReleases(env) {
@@ -47,12 +56,17 @@ function writeOutputs(env, outputs) {
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${lines.join('\n')}\n`)
 }
 
-function sha512(path) {
+/** ファイルの SHA1 と SHA256（16 進）を求める。 */
+function hashes(path) {
   return new Promise((resolve, reject) => {
-    const hash = createHash('sha512')
+    const sha1 = createHash('sha1')
+    const sha256 = createHash('sha256')
     createReadStream(path)
-      .on('data', (chunk) => hash.update(chunk))
-      .on('end', () => resolve(hash.digest('base64')))
+      .on('data', (chunk) => {
+        sha1.update(chunk)
+        sha256.update(chunk)
+      })
+      .on('end', () => resolve({ sha1: sha1.digest('hex'), sha256: sha256.digest('hex') }))
       .on('error', reject)
   })
 }
@@ -61,20 +75,30 @@ function requireFile(path) {
   if (!existsSync(path)) throw new Error(`Missing release asset: ${path}`)
 }
 
-/** 1 つの OS の成果物がそろい、更新情報ファイルが実際のファイルを指していることを確かめる。 */
-async function verifyPlatformAssets(platform, dir, version) {
-  const assets = releaseAssets(platform, version)
-  for (const name of assetNames(assets)) requireFile(join(dir, name))
+function deltaPlatforms(env) {
+  return parseDeltaPlatforms(env.DELTA_PLATFORMS)
+}
 
-  const info = parseUpdateInfo(readFileSync(join(dir, assets.updateInfo), 'utf8'))
+function assetsOf(platform, env) {
+  return releaseAssets(platform, env.VERSION, { delta: deltaPlatforms(env).includes(platform) })
+}
+
+/**
+ * 1 つの OS の成果物がそろい、vpk が作ったファイルが期待どおりで、更新情報が実際のファイルを
+ * 指していることを確かめる。
+ */
+async function verifyPlatformAssets(platform, dir, env) {
+  const assets = assetsOf(platform, env)
+  for (const name of [...assetNames(assets), assets.buildInfo]) requireFile(join(dir, name))
+  verifyBuiltAssets(readJson(join(dir, assets.buildInfo)), assets)
+
+  const feed = readJson(join(dir, assets.updateInfo))
   const actualFiles = {}
-  for (const file of info.files) {
-    const path = join(dir, file.url)
-    if (existsSync(path)) {
-      actualFiles[file.url] = { sha512: await sha512(path), size: statSync(path).size }
-    }
+  for (const name of assets.binaries) {
+    const path = join(dir, name)
+    actualFiles[name] = { ...(await hashes(path)), size: statSync(path).size }
   }
-  verifyUpdateInfo(info, { version, main: assets.main, actualFiles })
+  verifyUpdateInfo(feed, { version: env.VERSION, assets, actualFiles })
   console.log(`Verified ${join(dir, assets.updateInfo)}`)
 }
 
@@ -96,6 +120,27 @@ async function main(argv, env) {
       build: result.action !== 'skip',
       previous_tag: latestPublished(releases)?.tag ?? ''
     })
+  } else if (command === 'base') {
+    const base = packageBase(readReleases(env), env.VERSION)
+    console.log(
+      base.tag
+        ? `Delta packages are built from ${base.tag} for: ${base.deltaPlatforms.join(' ') || '(none)'}`
+        : 'There is no published release to build delta packages from.'
+    )
+    // 差分を作る OS には、前の版のパッケージを取ってくる URL（vpk download http --url）を出す
+    const baseUrls = Object.fromEntries(
+      PLATFORMS.map((platform) => [
+        `${platform}_base_url`,
+        base.deltaPlatforms.includes(platform)
+          ? `https://github.com/${env.REPO}/releases/download/${encodeURIComponent(base.tag)}`
+          : ''
+      ])
+    )
+    writeOutputs(env, {
+      base_tag: base.tag ?? '',
+      delta_platforms: base.deltaPlatforms.join(' '),
+      ...baseUrls
+    })
   } else if (command === 'verify-upload') {
     const result = verifyUpload({
       mode: env.MODE,
@@ -116,20 +161,27 @@ async function main(argv, env) {
     })
     writeOutputs(env, { previous_tag: latestPublished(releases)?.tag ?? '' })
   } else if (command === 'assets') {
-    // 指定 OS の成果物のファイル名を、本体 → 更新情報ファイルの順に 1 行ずつ出す
-    for (const name of assetNames(releaseAssets(args[0], env.VERSION))) console.log(name)
+    // 指定 OS の成果物のファイル名を、本体 → 更新情報ファイル → vpk のファイル一覧の順に 1 行ずつ出す。
+    // vpk のファイル一覧（assets.*.json）は Release には上げないが、検証のために artifact に入れる
+    const assets = assetsOf(args[0], env)
+    for (const name of [...assetNames(assets), assets.buildInfo]) console.log(name)
   } else if (command === 'verify-update-info') {
-    await verifyPlatformAssets(args[0], args[1], env.VERSION)
+    await verifyPlatformAssets(args[0], args[1], env)
   } else if (command === 'upload-list') {
-    // 全 OS の成果物のパスを、本体をすべて先に、更新情報ファイルを最後にして 1 行ずつ出す。
-    // 各 OS のファイルは <root>/<platform>/ からだけ取る。
-    for (const { platform, name } of uploadOrder(env.VERSION)) {
-      const path = join(args[0], platform, name)
+    // 全 OS の成果物のパスを 1 行ずつ出す。binaries は本体、update-info は更新情報ファイル。
+    // 本体をすべて上げてから更新情報ファイルを上げる。各 OS のファイルは <root>/<platform>/ からだけ取る。
+    const [root, kind] = args
+    if (kind !== 'binaries' && kind !== 'update-info') {
+      throw new Error(`Unknown upload kind: ${kind} (binaries or update-info)`)
+    }
+    for (const { platform, name, updateInfo } of uploadOrder(env.VERSION, deltaPlatforms(env))) {
+      if (updateInfo !== (kind === 'update-info')) continue
+      const path = join(root, platform, name)
       requireFile(path)
       console.log(path)
     }
   } else if (command === 'assets-to-delete') {
-    const all = PLATFORMS.map((platform) => releaseAssets(platform, env.VERSION))
+    const all = platformAssets(env.VERSION, deltaPlatforms(env))
     const existing = readFileSync(env.EXISTING_FILE, 'utf8').split('\n').filter(Boolean)
     const names = assetsToDelete({
       mode: env.MODE,
