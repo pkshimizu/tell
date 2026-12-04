@@ -575,7 +575,7 @@ jobs:
             $Info = $Exe.VersionInfo
             $Info | Format-List FileName, ProductName, ProductVersion
             if ($Info.ProductName -ne 'tell') { throw "ProductName が tell ではありません: $($Info.ProductName)" }
-            if (-not $Info.ProductVersion -or -not $Info.ProductVersion.StartsWith($env:VERSION)) {
+            if (-not $Info.ProductVersion -or $Info.ProductVersion -ne $env:VERSION) {
               throw "ProductVersion が $($env:VERSION) ではありません: $($Info.ProductVersion)"
             }
           }

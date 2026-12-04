@@ -54,7 +54,7 @@ if (-not (Test-Path -PathType Leaf $ExePath)) {
 }
 # build.rs（winresource）が Cargo.toml の版を ProductVersion に埋め込む
 $ProductVersion = (Get-Item $ExePath).VersionInfo.ProductVersion
-if (-not $ProductVersion -or -not $ProductVersion.StartsWith($Version)) {
+if (-not $ProductVersion -or $ProductVersion -ne $Version) {
   throw "tell.exe の版（${ProductVersion}）が VERSION（${Version}）と違います"
 }
 
