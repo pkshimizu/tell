@@ -487,6 +487,7 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
   リリースの成果物）、CLAUDE.md（Rust / Slint の構成とコーディングの決まり、`ui/screens` は
   `ui/components` だけを使う決まり）、`docs/rules/testing.md`（`cargo test`）を書き直す。
   #208 の Drizzle / SQLite の記述もここで消す。
+- ステップ 0 の試作を消す（`spikes/`、`.github/workflows/spike-*.yml`）。
 
 ## 実装ステップ（パート B: Backlog の Issue の移行と実装）
 
