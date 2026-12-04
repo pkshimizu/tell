@@ -20,7 +20,7 @@ Electron 版（electron-updater）のアプリ内アップデートで、Rust �
 | `scripts/install-nsis.sh`                  | ブリッジ用インストーラーをコンパイルする NSIS を入れる                                 |
 | `electron-builder.bridge.yml`              | Electron 版の設定の上書き（`publish` の向き先と版）。本番の設定は変えない              |
 | `windows/bridge.nsi`                       | Windows のブリッジ用インストーラー（NSIS）                                             |
-| `macos/entitlements.plist`                 | Hardened Runtime で署名するときの entitlements（空）                                   |
+| `macos/tell.entitlements`                  | Hardened Runtime で署名するときの entitlements（空）                                   |
 | `../../.github/workflows/spike-bridge.yml` | CI と、Windows 用のファイルを作る試験用の workflow                                     |
 
 ## 試験の流れ

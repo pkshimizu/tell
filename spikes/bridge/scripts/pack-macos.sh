@@ -46,7 +46,7 @@ STAGE_DIR="$SPIKE_DIR/out/stage-macos"
 APP_DIR="$STAGE_DIR/$APP_NAME.app"
 EXTRACT_DIR="$SPIKE_DIR/out/extract-macos"
 
-echo "==> ビルド（${TARGETS[*]}、更新の取得元: $TELL_UPDATE_REPO）"
+echo "==> ビルド（${TARGETS[*]}、更新の取得元: ${TELL_UPDATE_REPO}）"
 for target in "${TARGETS[@]}"; do
   cargo build --release --locked --manifest-path "$SPIKE_DIR/Cargo.toml" --target "$target"
 done
@@ -107,9 +107,9 @@ PACK_ARGS=(
   --outputDir "$OUTPUT_DIR"
 )
 if [ -n "${APPLE_SIGN_APP_IDENTITY:-}" ]; then
-  echo "==> .app を署名する（$APPLE_SIGN_APP_IDENTITY）"
+  echo "==> .app を署名する（${APPLE_SIGN_APP_IDENTITY}）"
   # 指定しないと vpk は .NET 向けの既定の entitlements（JIT などを許す）を使うため、空のものを渡す。
-  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/entitlements.plist")
+  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/tell.entitlements")
 else
   echo "::warning::APPLE_SIGN_APP_IDENTITY が無いため、.app は署名しません（Electron 版からは入れ替えられません）"
 fi
@@ -121,7 +121,7 @@ if [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
     echo "::error::公証するには APPLE_SIGN_APP_IDENTITY が要ります" >&2
     exit 1
   fi
-  echo "==> 公証する（プロファイル: $APPLE_NOTARY_PROFILE）"
+  echo "==> 公証する（プロファイル: ${APPLE_NOTARY_PROFILE}）"
   PACK_ARGS+=(--notaryProfile "$APPLE_NOTARY_PROFILE")
 fi
 if [ -n "${APPLE_KEYCHAIN:-}" ]; then
@@ -140,7 +140,7 @@ for name in "$PORTABLE" "$OUTPUT_DIR/$PACK_ID-$VERSION-$CHANNEL-full.nupkg" "$OU
   fi
 done
 
-echo "==> ブリッジ用の ZIP（$BRIDGE_ZIP）"
+echo "==> ブリッジ用の ZIP（${BRIDGE_ZIP}）"
 # Velopack が署名・公証した .app（Velopack の管理用のファイルを含む）を、electron-builder と同じ
 # ditto の形の ZIP にし直す。Squirrel.Mac は ZIP の一番上にある .app を取り出して入れ替える。
 rm -rf "$EXTRACT_DIR"

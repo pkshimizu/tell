@@ -14,7 +14,7 @@ Rust + Slint 版の tell を Velopack で配布できるか（パッケージ作
 | `Cargo.toml` / `src/`                        | 最小のアプリ（版の表示・更新の確認・`AboutSlint`）                    |
 | `scripts/pack-macos.sh`                      | macOS: 2 つのアーキテクチャのビルド → Universal → `.app` → `vpk pack` |
 | `scripts/pack-windows.ps1`                   | Windows（x64）: `cargo build` → `vpk pack`                            |
-| `macos/entitlements.plist`                   | Hardened Runtime で署名するときの entitlements（空）                  |
+| `macos/tell.entitlements`                    | Hardened Runtime で署名するときの entitlements（空）                  |
 | `../../.github/workflows/spike-velopack.yml` | 試験用の workflow（`workflow_dispatch` だけで動く）                   |
 
 #226（ブリッジ用の Hello World）がまだ無いため、ここに最小のアプリを置いた。

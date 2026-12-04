@@ -106,7 +106,7 @@ done
 mkdir -p "$OUTPUT_DIR"
 
 if [ -n "${PREVIOUS_REPO:-}" ]; then
-  echo "==> 前の版を取ってくる（$PREVIOUS_REPO）"
+  echo "==> 前の版を取ってくる（${PREVIOUS_REPO}）"
   DOWNLOAD_ARGS=(download github --repoUrl "https://github.com/$PREVIOUS_REPO" --channel "$CHANNEL" --outputDir "$OUTPUT_DIR")
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     DOWNLOAD_ARGS+=(--token "$GITHUB_TOKEN")
@@ -128,14 +128,14 @@ PACK_ARGS=(
 )
 
 if [ -n "${APPLE_SIGN_APP_IDENTITY:-}" ]; then
-  echo "==> .app を署名する（$APPLE_SIGN_APP_IDENTITY）"
+  echo "==> .app を署名する（${APPLE_SIGN_APP_IDENTITY}）"
   # 指定しないと vpk は .NET 向けの既定の entitlements（JIT などを許す）を使うため、空のものを渡す。
-  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/entitlements.plist")
+  PACK_ARGS+=(--signAppIdentity "$APPLE_SIGN_APP_IDENTITY" --signEntitlements "$SPIKE_DIR/macos/tell.entitlements")
 else
   echo "::warning::APPLE_SIGN_APP_IDENTITY が無いため、.app は署名しません"
 fi
 if [ -n "${APPLE_SIGN_INSTALL_IDENTITY:-}" ]; then
-  echo "==> .pkg を署名する（$APPLE_SIGN_INSTALL_IDENTITY）"
+  echo "==> .pkg を署名する（${APPLE_SIGN_INSTALL_IDENTITY}）"
   PACK_ARGS+=(--signInstallIdentity "$APPLE_SIGN_INSTALL_IDENTITY")
 else
   echo "::warning::APPLE_SIGN_INSTALL_IDENTITY が無いため、.pkg は署名しません"
@@ -146,7 +146,7 @@ if [ -n "${APPLE_NOTARY_PROFILE:-}" ]; then
     echo "::error::公証するには APPLE_SIGN_APP_IDENTITY が要ります" >&2
     exit 1
   fi
-  echo "==> 公証する（プロファイル: $APPLE_NOTARY_PROFILE）"
+  echo "==> 公証する（プロファイル: ${APPLE_NOTARY_PROFILE}）"
   PACK_ARGS+=(--notaryProfile "$APPLE_NOTARY_PROFILE")
 fi
 if [ -n "${APPLE_KEYCHAIN:-}" ]; then
