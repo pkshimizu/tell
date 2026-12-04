@@ -93,6 +93,12 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
+      # MAS 版（#180）の組み合わせ。Velopack を外した実装と cfg の分岐は、既定のビルドでは
+      # コンパイルされないので、ここで壊れていないことを確かめる
+      - name: Clippy (MAS features)
+        if: runner.os == 'macOS'
+        run: cargo clippy --locked -p tell-app --all-targets --no-default-features --features mas -- -D warnings
+
       - name: Test
         run: cargo test --locked --workspace
 

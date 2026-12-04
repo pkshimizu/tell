@@ -51,7 +51,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use slint::ComponentHandle;
-use slint::winit_030::{EventResult, WinitWindowAccessor};
+use slint::winit_030::winit::event_loop::ActiveEventLoop;
+use slint::winit_030::{CustomApplicationHandler, EventResult, WinitWindowAccessor};
 use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 
 use crate::background::{BackgroundRuntime, SlintDispatcher};
@@ -61,6 +62,19 @@ use crate::store::Store;
 use crate::window_state::WindowTracker;
 
 slint::include_modules!();
+
+/// winit のイベントループが終わるときの処理。
+///
+/// macOS の Dock の終了・ログアウトなど（NSApp の terminate:）では、winit は exiting を出したあと
+/// そのままプロセスを終え、`ui.run()` から戻らない。終了のときの更新の適用を、ここでも行う。
+struct ExitHandler;
+
+impl CustomApplicationHandler for ExitHandler {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) -> EventResult {
+        updater::apply_on_exit_from_event_loop();
+        EventResult::Propagate
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Velopack の決まりで、最初に呼ぶ（インストール・更新のときのフックで、ここで終了することがある）
@@ -72,6 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new()
             .backend_name("winit".into())
+            .with_winit_custom_application_handler(ExitHandler)
             .select()?;
     }
 
@@ -216,7 +231,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     ui.run()?;
-    // 準備できた更新があれば、終了後に適用する（Later を選んだときも、ここで入る）
+    // 準備できた更新があれば、終了後に適用する（Later を選んだときも、ここで入る）。
+    // winit の exiting（ExitHandler）で先に適用していれば、何もしない
     updater.apply_on_exit();
     runtime.shutdown();
     Ok(())

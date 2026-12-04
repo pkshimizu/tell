@@ -4,7 +4,11 @@
 //!   ダウンロードし（進捗を出す）、準備ができたら再起動のダイアログ（Restart now / Later）を出す
 //! - Restart now は適用して再起動する。Later を選んだとき（とダイアログを使わずに終了したとき）は、
 //!   アプリの終了後に適用する
-//! - 確認中・ダウンロード中のまま止まったら、監視時間（[`watchdog_timeout`]）で失敗とみなす
+//! - 確認中・ダウンロード中のまま止まったら、監視時間（[`watchdog_timeout`]）で失敗とみなす。
+//!   打ち切った回の処理が戻るまでは、新しい回を始めない（[`UpdateRuns`]）
+//! - 終了のときの適用は、`ui.run()` から戻ったあと（メニューの Quit、ウィンドウを閉じたとき）と、
+//!   winit の exiting（macOS の Dock の終了・ログアウトなど、`ui.run()` から戻らずに終わるとき）の
+//!   両方から呼ぶ。先に呼んだ方だけが適用する（[`should_apply_update`]）
 //!
 //! 状態は tell-core の状態遷移（[`reduce_update`](tell_core::update::reduce_update)）で決め、ストアに
 //! 通してサイドバーの Update、設定のアップデートのカード、再起動のダイアログに流す。
@@ -20,7 +24,7 @@ use std::sync::Arc;
 use slint::{ComponentHandle, Timer, TimerMode};
 use tell_core::update::{
     CHECK_INTERVAL, CheckSource, INITIAL_CHECK_DELAY, RunId, UpdateEnvironment, UpdateEvent,
-    UpdateRuns, UpdateStatus, resolve_unsupported_reason, watchdog_timeout,
+    UpdateRuns, UpdateStatus, resolve_unsupported_reason, should_apply_update, watchdog_timeout,
 };
 use tell_core::view_state::ViewEvent;
 
@@ -62,8 +66,8 @@ pub struct Updater {
     store: Weak<Store>,
     backend: Option<Arc<Backend>>,
     runs: RefCell<UpdateRuns>,
-    /// Restart now で適用を始めた（終了のときに重ねて適用しない）
-    installing: Cell<bool>,
+    /// 適用を始めた（Restart now、または終了のときの適用。重ねて適用しない）
+    applying: Cell<bool>,
     watchdog: Timer,
     first_check: Timer,
     periodic_check: Timer,
@@ -94,7 +98,7 @@ pub fn install(
         store: Rc::downgrade(store),
         backend,
         runs: RefCell::new(UpdateRuns::default()),
-        installing: Cell::new(false),
+        applying: Cell::new(false),
         watchdog: Timer::default(),
         first_check: Timer::default(),
         periodic_check: Timer::default(),
@@ -144,6 +148,7 @@ impl Updater {
             .name("tell-updater".to_owned())
             .spawn(move || check_and_download(&backend, run));
         if let Err(error) = spawned {
+            self.runs.borrow_mut().finish(run);
             self.receive(
                 run,
                 UpdateEvent::Error {
@@ -195,23 +200,26 @@ impl Updater {
         self.dispatch(event);
     }
 
+    /// 準備できた更新を、まだ適用していなければ適用してよいか。
+    fn can_apply(&self) -> bool {
+        self.store
+            .upgrade()
+            .is_some_and(|store| should_apply_update(store.state().update(), self.applying.get()))
+    }
+
     /// Restart now / Restart to update: 準備できた更新を適用して再起動する。
     fn restart_to_update(&self) {
-        let ready = self
-            .store
-            .upgrade()
-            .is_some_and(|store| matches!(store.state().update(), UpdateStatus::Ready { .. }));
         let Some(backend) = &self.backend else {
             return;
         };
-        if !ready || self.installing.get() {
+        if !self.can_apply() {
             return;
         }
         // Velopack の更新の処理は、このアプリが終わるのを待ってから入れ替えて起動する
         match backend.apply_after_exit(true) {
             Ok(()) => {
                 tracing::info!("Restarting to apply the update");
-                self.installing.set(true);
+                self.applying.set(true);
                 (self.quit)();
             }
             Err(error) => {
@@ -231,27 +239,53 @@ impl Updater {
     }
 
     /// アプリを終えるときに呼ぶ。準備できた更新があれば、終了後に適用する（再起動はしない）。
-    /// Restart now で適用を始めていれば何もしない。
+    /// 適用を始めていれば（Restart now、または先に呼んだ終了の処理）何もしない。
     pub fn apply_on_exit(&self) {
-        let ready = self
-            .store
-            .upgrade()
-            .is_some_and(|store| matches!(store.state().update(), UpdateStatus::Ready { .. }));
         let Some(backend) = &self.backend else {
             return;
         };
-        if !ready || self.installing.get() {
+        if !self.can_apply() {
             return;
         }
         match backend.apply_after_exit(false) {
-            Ok(()) => tracing::info!("The update will be applied after tell exits"),
+            Ok(()) => {
+                tracing::info!("The update will be applied after tell exits");
+                self.applying.set(true);
+            }
             Err(error) => tracing::error!("Failed to apply the update on exit: {error}"),
+        }
+    }
+
+    /// 回 `run` の処理が戻った。以後、新しい回を始められる。
+    fn finish(&self, run: RunId) {
+        self.runs.borrow_mut().finish(run);
+    }
+}
+
+/// winit の exiting から呼ぶ。macOS の Dock の終了・ログアウトなど（NSApp の terminate:）では
+/// `ui.run()` から戻らずにプロセスが終わるため、ここで終了のときの適用を行う。
+pub fn apply_on_exit_from_event_loop() {
+    with_updater(Updater::apply_on_exit);
+}
+
+/// 別スレッドの処理が戻ったこと（途中のエラーやパニックでも）を、画面のスレッドに知らせる。
+struct FinishOnDrop(RunId);
+
+impl Drop for FinishOnDrop {
+    fn drop(&mut self) {
+        let run = self.0;
+        if let Err(error) = slint::invoke_from_event_loop(move || {
+            with_updater(|updater| updater.finish(run));
+        }) {
+            tracing::debug!("The update run end was not delivered (exiting): {error}");
         }
     }
 }
 
 /// 別スレッドで、確認と（新しい版があれば）ダウンロードを行い、出来事を画面のスレッドに送る。
 fn check_and_download(backend: &Backend, run: RunId) {
+    // 戻るまで Velopack のロックを持つので、戻ったら知らせる（打ち切った回でも）
+    let _finish = FinishOnDrop(run);
     let send = move |event: UpdateEvent| {
         if let Err(error) = slint::invoke_from_event_loop(move || {
             with_updater(|updater| updater.receive(run, event));
