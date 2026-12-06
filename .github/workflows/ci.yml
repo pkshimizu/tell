@@ -102,6 +102,12 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace
 
+      # MAS 版の cfg の分岐（Electron 版のフォルダの扱い、Velopack が入らないこと）のテストは、
+      # 既定のフィーチャーでは動かないので、MAS のフィーチャーでも実行する
+      - name: Test (MAS features)
+        if: runner.os == 'macOS'
+        run: cargo test --locked -p tell-app --no-default-features --features mas
+
       - name: Build
         run: cargo build --locked --workspace
 

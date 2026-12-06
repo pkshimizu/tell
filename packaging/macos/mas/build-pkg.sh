@@ -21,7 +21,8 @@
 #   ADHOC=1 packaging/macos/mas/build-pkg.sh
 #
 # 環境変数:
-#   APPLE_DISTRIBUTION_IDENTITY .app の署名に使う証明書（Apple Distribution）。ADHOC=1 のときは要らない
+#   APPLE_DISTRIBUTION_IDENTITY .app の署名に使う証明書（Apple Distribution）。名前か SHA-1 で指定する。
+#                               ADHOC=1 のときは要らない
 #   APPLE_INSTALLER_IDENTITY    .pkg の署名に使う証明書（Mac Installer Distribution。キーチェーンでは
 #                               "3rd Party Mac Developer Installer: ..." の名前）。ADHOC=1 のときは要らない
 #   PROVISIONING_PROFILE        Mac App Store 向けの Provisioning Profile のパス（*.provisionprofile は
@@ -115,7 +116,11 @@ trap cleanup EXIT
 # ---- ビルド ----
 
 echo "==> Velopack が入らないことを確かめる"
-if cargo tree "${CARGO_ARGS[@]}" -e normal --target all --prefix none | grep -Eq '^velopack v'; then
+# パイプで grep -q に渡すと、cargo tree の失敗や（grep が先に抜けたときの）SIGPIPE を pipefail が
+# 「見つからない」と同じ扱いにして素通りする。いったんファイルに受け、cargo tree の失敗は set -e で止める
+CARGO_TREE_OUT="$WORK_DIR/cargo-tree.txt"
+cargo tree "${CARGO_ARGS[@]}" -e normal --target all --prefix none >"$CARGO_TREE_OUT"
+if grep -Eq '^velopack v' "$CARGO_TREE_OUT"; then
   fail "mas のビルドに velopack が入っています（crates/tell-app/Cargo.toml の features を確かめる）"
 fi
 
@@ -176,9 +181,22 @@ if [ "$ADHOC" = 1 ]; then
   SIGN_IDENTITY="-"
 else
   # 証明書が無ければ、ここで止める（組み立てた .app は残る）
+  # 証明書は名前（"Apple Distribution: Name (TEAMID)"）でも SHA-1（40 桁の 16 進）でも指定できる
+  # （codesign と productbuild はどちらも受け付ける）。security の出力はファイルに受けてから探す
+  # （パイプで grep -q に渡すと、pipefail の下で security の失敗を「無い」と区別できない）
   has_identity() {
-    local policy="$1" identity="$2"
-    security find-identity -v -p "$policy" ${APPLE_KEYCHAIN:+"$APPLE_KEYCHAIN"} | grep -Fq "\"$identity\""
+    local policy="$1" identity="$2" out
+    out="$WORK_DIR/identities-$policy.txt"
+    security find-identity -v -p "$policy" ${APPLE_KEYCHAIN:+"$APPLE_KEYCHAIN"} >"$out"
+    if grep -Fq "\"$identity\"" "$out"; then
+      return 0
+    fi
+    if [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+      # 出力の行は `  1) <SHA-1（大文字）> "名前"` の形
+      grep -Eq "^[[:space:]]*[0-9]+\)[[:space:]]+$(printf '%s' "$identity" | tr '[:lower:]' '[:upper:]')[[:space:]]" "$out"
+      return
+    fi
+    return 1
   }
   if ! has_identity codesigning "$APPLE_DISTRIBUTION_IDENTITY"; then
     fail "署名の証明書がキーチェーンにありません: $APPLE_DISTRIBUTION_IDENTITY

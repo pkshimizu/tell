@@ -261,6 +261,19 @@ $ ADHOC=1 packaging/macos/mas/build-pkg.sh
 コミットしない（`.gitignore`）。同じ版を App Store Connect に上げ直すときは、`BUILD_NUMBER`
 （`CFBundleVersion`）を前より大きくする。ほかの環境変数はスクリプトの先頭のコメントにある。
 
+Apple Distribution の証明書と App Store 向けの Provisioning Profile で署名した `.app` は、手元では
+起動しない。Sandbox の中の動きは、次のどちらかで確かめる。
+
+- **本番と同じ条件**（Keychain に資格情報を保存できることを含む）: TestFlight（Mac）で入れて確かめる。
+  または、`APPLE_DISTRIBUTION_IDENTITY` に Apple Development の証明書、`PROVISIONING_PROFILE` に
+  Mac App Development の Provisioning Profile（同じ App ID。その Mac を登録したもの）を渡して作り、
+  `target/mas/tell.app` を起動する。どちらも entitlements に `com.apple.application-identifier` と
+  `com.apple.developer.team-identifier` が入るので、Keychain のアクセスグループが本番と同じになる
+- **`ADHOC=1` の ad-hoc 版**: Sandbox で起動すること、GitHub の API に通信できること、設定が
+  `~/Library/Containers/net.noncore.tell/` に保存されること、アップデートのカード、Electron 版の設定を
+  取り込まないことは確かめられる。application-identifier と team-identifier が入らないので、Keychain に
+  資格情報を保存できるか（と保存先のアクセスグループ）は本番と同じ条件では確かめられない
+
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。
 
