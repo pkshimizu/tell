@@ -31,6 +31,11 @@
 #   BUILD_NUMBER                CFBundleVersion（任意。既定は Cargo.toml の版）。App Store Connect には、
 #                               同じ版でも前より大きい値でないと上げられない（例: 0.3.0.1）
 #   ADHOC                       1 なら ad-hoc で署名して止める（手元の確認用。App Store には出せない）
+#   STAGE                       all（既定）・app・sign。Release workflow（#183）は、依存のビルドスクリプトが
+#                               動くビルドと、証明書を扱う署名を別のジョブに分けるために使う
+#                                 app:  ビルドして署名していない tell.app を組み立てて止める（証明書は要らない）
+#                                 sign: OUTPUT_DIR にある tell.app（STAGE=app で作ったもの）を署名して .pkg に
+#                                       する。cargo は使わない。版と BUILD_NUMBER は tell.app の Info.plist から取る
 #   PROFILE                     release（既定）か dev（手元の確認用。速い）
 #   OUTPUT_DIR                  出力先（既定: target/mas）。tell.app と tell-{版}-mas.pkg を置く
 set -euo pipefail
@@ -46,8 +51,17 @@ if [ "$(uname -s)" != "Darwin" ]; then
   fail "macOS で実行してください"
 fi
 
+STAGE="${STAGE:-all}"
+case "$STAGE" in
+  all | app | sign) ;;
+  *) fail "STAGE は all・app・sign のどれかにしてください: $STAGE" ;;
+esac
+
 PLIST_BUDDY=/usr/libexec/PlistBuddy
-REQUIRED_COMMANDS=(cargo lipo plutil codesign security productbuild pkgutil "$PLIST_BUDDY")
+REQUIRED_COMMANDS=(lipo plutil codesign security productbuild pkgutil "$PLIST_BUDDY")
+if [ "$STAGE" != sign ]; then
+  REQUIRED_COMMANDS+=(cargo)
+fi
 for command in "${REQUIRED_COMMANDS[@]}"; do
   if ! command -v "$command" >/dev/null 2>&1; then
     fail "コマンドがありません: ${command}（Xcode の Command Line Tools と Rust を入れてください）"
@@ -59,6 +73,9 @@ case "$ADHOC" in
   0 | 1) ;;
   *) fail "ADHOC は 0 か 1 にしてください: $ADHOC" ;;
 esac
+if [ "$ADHOC" = 1 ] && [ "$STAGE" != all ]; then
+  fail "ADHOC=1 は STAGE=all でだけ使えます: STAGE=$STAGE"
+fi
 
 PROFILE="${PROFILE:-release}"
 case "$PROFILE" in
@@ -67,7 +84,7 @@ case "$PROFILE" in
   *) fail "PROFILE は release か dev にしてください: $PROFILE" ;;
 esac
 
-if [ "$ADHOC" = 0 ]; then
+if [ "$ADHOC" = 0 ] && [ "$STAGE" != app ]; then
   missing=()
   for name in APPLE_DISTRIBUTION_IDENTITY APPLE_INSTALLER_IDENTITY PROVISIONING_PROFILE; do
     if [ -z "${!name:-}" ]; then
@@ -95,13 +112,28 @@ ENTITLEMENTS="$REPO_ROOT/packaging/macos/mas/tell.entitlements"
 UNIVERSAL_TARGETS=(aarch64-apple-darwin x86_64-apple-darwin)
 CARGO_ARGS=(--manifest-path "$REPO_ROOT/Cargo.toml" --locked -p tell-app --no-default-features --features mas)
 
-# `cargo pkgid` は path+file:///.../crates/tell-app#tell-app@0.2.2 の形を返す
-PKGID="$(cargo pkgid --manifest-path "$REPO_ROOT/Cargo.toml" -p tell-app)"
-VERSION="${PKGID##*[@#]}"
-if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  fail "版を読み取れません（App Store には 1.2.3 の形で出す）: $PKGID"
+PLIST="$APP_DIR/Contents/Info.plist"
+EXECUTABLE="$APP_DIR/Contents/MacOS/$APP_NAME"
+
+if [ "$STAGE" = sign ]; then
+  # 組み立て済みの .app の版とビルド番号をそのまま使う
+  if [ ! -f "$PLIST" ] || [ ! -f "$EXECUTABLE" ]; then
+    fail "署名する tell.app がありません（STAGE=app で作ってください）: $APP_DIR"
+  fi
+  VERSION="$("$PLIST_BUDDY" -c 'Print :CFBundleShortVersionString' "$PLIST")"
+  if [ -n "${BUILD_NUMBER:-}" ]; then
+    fail "STAGE=sign では BUILD_NUMBER を使いません（STAGE=app のときに渡してください）"
+  fi
+  BUILD_NUMBER="$("$PLIST_BUDDY" -c 'Print :CFBundleVersion' "$PLIST")"
+else
+  # `cargo pkgid` は path+file:///.../crates/tell-app#tell-app@0.2.2 の形を返す
+  PKGID="$(cargo pkgid --manifest-path "$REPO_ROOT/Cargo.toml" -p tell-app)"
+  VERSION="${PKGID##*[@#]}"
+  BUILD_NUMBER="${BUILD_NUMBER:-$VERSION}"
 fi
-BUILD_NUMBER="${BUILD_NUMBER:-$VERSION}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  fail "版を読み取れません（App Store には 1.2.3 の形で出す）: $VERSION"
+fi
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
   fail "BUILD_NUMBER は数を . でつないだ形にしてください（例: 0.3.0.1）: $BUILD_NUMBER"
 fi
@@ -113,33 +145,53 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# ---- ビルド ----
+if [ "$STAGE" != sign ]; then
+  # ---- ビルド ----
 
-echo "==> Velopack が入らないことを確かめる"
-# パイプで grep -q に渡すと、cargo tree の失敗や（grep が先に抜けたときの）SIGPIPE を pipefail が
-# 「見つからない」と同じ扱いにして素通りする。いったんファイルに受け、cargo tree の失敗は set -e で止める
-CARGO_TREE_OUT="$WORK_DIR/cargo-tree.txt"
-cargo tree "${CARGO_ARGS[@]}" -e normal --target all --prefix none >"$CARGO_TREE_OUT"
-if grep -Eq '^velopack v' "$CARGO_TREE_OUT"; then
-  fail "mas のビルドに velopack が入っています（crates/tell-app/Cargo.toml の features を確かめる）"
+  echo "==> Velopack が入らないことを確かめる"
+  # パイプで grep -q に渡すと、cargo tree の失敗や（grep が先に抜けたときの）SIGPIPE を pipefail が
+  # 「見つからない」と同じ扱いにして素通りする。いったんファイルに受け、cargo tree の失敗は set -e で止める
+  CARGO_TREE_OUT="$WORK_DIR/cargo-tree.txt"
+  cargo tree "${CARGO_ARGS[@]}" -e normal --target all --prefix none >"$CARGO_TREE_OUT"
+  if grep -Eq '^velopack v' "$CARGO_TREE_OUT"; then
+    fail "mas のビルドに velopack が入っています（crates/tell-app/Cargo.toml の features を確かめる）"
+  fi
+
+  echo "==> ビルド（${PROFILE}、版 ${VERSION}、ビルド番号 ${BUILD_NUMBER}、${UNIVERSAL_TARGETS[*]}）"
+  for target in "${UNIVERSAL_TARGETS[@]}"; do
+    cargo build "${CARGO_ARGS[@]}" --profile "$PROFILE" --target "$target"
+  done
+
+  # ---- .app の組み立て ----
+
+  echo "==> .app の組み立て（${APP_DIR}）"
+  rm -rf "$APP_DIR" "$PKG_PATH"
+  mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+  BINARIES=()
+  for target in "${UNIVERSAL_TARGETS[@]}"; do
+    BINARIES+=("$TARGET_DIR/$target/$PROFILE_DIR/$APP_NAME")
+  done
+  lipo -create "${BINARIES[@]}" -output "$EXECUTABLE"
+
+  cp "$REPO_ROOT/assets/icon.icns" "$APP_DIR/Contents/Resources/icon.icns"
+  sed -e "s/@VERSION@/$VERSION/g" \
+    -e "s/@APP_NAME@/$APP_NAME/g" \
+    -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" \
+    "$REPO_ROOT/packaging/macos/Info.plist.in" >"$PLIST"
+  # MAS 用の項目。暗号は HTTPS（OS と rustls）だけなので、輸出規制の申告が要らないことを示す
+  "$PLIST_BUDDY" -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+  "$PLIST_BUDDY" -c "Add :LSApplicationCategoryType string public.app-category.developer-tools" "$PLIST"
+  "$PLIST_BUDDY" -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
+  plutil -lint "$PLIST"
+  # 使わない権限の説明（NS*UsageDescription）は入れない（審査で、使う理由を聞かれる）
+  if grep -q 'UsageDescription' "$PLIST"; then
+    fail "Info.plist に NS*UsageDescription が入っています: $PLIST"
+  fi
+else
+  echo "==> 組み立て済みの .app を使う（${APP_DIR}、版 ${VERSION}、ビルド番号 ${BUILD_NUMBER}）"
+  rm -f "$PKG_PATH"
 fi
 
-echo "==> ビルド（${PROFILE}、版 ${VERSION}、ビルド番号 ${BUILD_NUMBER}、${UNIVERSAL_TARGETS[*]}）"
-for target in "${UNIVERSAL_TARGETS[@]}"; do
-  cargo build "${CARGO_ARGS[@]}" --profile "$PROFILE" --target "$target"
-done
-
-# ---- .app の組み立て ----
-
-echo "==> .app の組み立て（${APP_DIR}）"
-rm -rf "$APP_DIR" "$PKG_PATH"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-BINARIES=()
-for target in "${UNIVERSAL_TARGETS[@]}"; do
-  BINARIES+=("$TARGET_DIR/$target/$PROFILE_DIR/$APP_NAME")
-done
-EXECUTABLE="$APP_DIR/Contents/MacOS/$APP_NAME"
-lipo -create "${BINARIES[@]}" -output "$EXECUTABLE"
 ARCHS="$(lipo -archs "$EXECUTABLE")"
 for arch in x86_64 arm64; do
   if [[ " $ARCHS " != *" $arch "* ]]; then
@@ -151,20 +203,9 @@ if LC_ALL=C grep -aqE 'velopack-[0-9]+\.[0-9]+' "$EXECUTABLE"; then
   fail "実行ファイルに Velopack が入っています: $EXECUTABLE"
 fi
 
-cp "$REPO_ROOT/assets/icon.icns" "$APP_DIR/Contents/Resources/icon.icns"
-PLIST="$APP_DIR/Contents/Info.plist"
-sed -e "s/@VERSION@/$VERSION/g" \
-  -e "s/@APP_NAME@/$APP_NAME/g" \
-  -e "s/@BUNDLE_ID@/$BUNDLE_ID/g" \
-  "$REPO_ROOT/packaging/macos/Info.plist.in" >"$PLIST"
-# MAS 用の項目。暗号は HTTPS（OS と rustls）だけなので、輸出規制の申告が要らないことを示す
-"$PLIST_BUDDY" -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
-"$PLIST_BUDDY" -c "Add :LSApplicationCategoryType string public.app-category.developer-tools" "$PLIST"
-"$PLIST_BUDDY" -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
-plutil -lint "$PLIST"
-# 使わない権限の説明（NS*UsageDescription）は入れない（審査で、使う理由を聞かれる）
-if grep -q 'UsageDescription' "$PLIST"; then
-  fail "Info.plist に NS*UsageDescription が入っています: $PLIST"
+if [ "$STAGE" = app ]; then
+  echo "==> できたもの: ${APP_DIR}（署名していない。STAGE=sign で署名して .pkg にする）"
+  exit 0
 fi
 
 # ---- 署名 ----
@@ -187,7 +228,10 @@ else
   has_identity() {
     local policy="$1" identity="$2" out
     out="$WORK_DIR/identities-$policy.txt"
-    security find-identity -v -p "$policy" ${APPLE_KEYCHAIN:+"$APPLE_KEYCHAIN"} >"$out"
+    # if の条件で呼ぶ関数の中では set -e が効かないので、security の失敗は明示的に止める
+    # （止めないと、空の一覧を探して「証明書が無い」という違う原因で止まる）
+    security find-identity -v -p "$policy" ${APPLE_KEYCHAIN:+"$APPLE_KEYCHAIN"} >"$out" ||
+      fail "証明書の一覧を読めません（security find-identity -v -p $policy ${APPLE_KEYCHAIN:-}）"
     if grep -Fq "\"$identity\"" "$out"; then
       return 0
     fi

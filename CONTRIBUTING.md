@@ -260,6 +260,9 @@ $ ADHOC=1 packaging/macos/mas/build-pkg.sh
 証明書がキーチェーンに無いときは、署名の手前で止まる。Provisioning Profile（`*.provisionprofile`）は
 コミットしない（`.gitignore`）。同じ版を App Store Connect に上げ直すときは、`BUILD_NUMBER`
 （`CFBundleVersion`）を前より大きくする。ほかの環境変数はスクリプトの先頭のコメントにある。
+Release workflow（#183）は、`STAGE=app`（ビルドして署名していない `.app` を作る）と `STAGE=sign`
+（その `.app` を署名して `.pkg` にする）を別のジョブで実行し、`.pkg` を App Store Connect に上げる
+（「Release Process」）。
 
 Apple Distribution の証明書と App Store 向けの Provisioning Profile で署名した `.app` は、手元では
 起動しない。Sandbox の中の動きは、次のどちらかで確かめる。
@@ -355,6 +358,12 @@ the tag, the GitHub Release and the uploads are created automatically.
   `.pkg`), `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (notarization). The Release
   workflow fails when any of them is missing. Windows is not code-signed yet
   ([#76](https://github.com/pkshimizu/tell/issues/76)).
+- Mac App Store secrets ([#181](https://github.com/pkshimizu/tell/issues/181)): `MAS_CSC_LINK` /
+  `MAS_CSC_KEY_PASSWORD` (Apple Distribution and Mac Installer Distribution in one `.p12`, base64),
+  `MAS_PROVISIONING_PROFILE` (Mac App Store provisioning profile, base64), `ASC_API_KEY_ID` /
+  `ASC_API_ISSUER_ID` / `ASC_API_KEY` (App Store Connect API key, `.p8` in base64) and
+  `ASC_APP_APPLE_ID` (the app's numeric Apple ID). The certificates and the profile expire on
+  2027-12-02. The App Store Connect secrets are not needed for a `dry_run`.
 
 ### Release Steps
 
@@ -375,6 +384,14 @@ the tag, the GitHub Release and the uploads are created automatically.
    verifies the artifacts (signature, notarization, Gatekeeper, Universal, version, update files),
    uploads them and then publishes the release. The release is marked as Latest only when it is
    the newest published version.
+4. **Submit the Mac App Store build for review.** The same run builds the Mac App Store `.pkg`
+   (`build-mas` / `package-mas`, with `packaging/macos/mas/build-pkg.sh`; `CFBundleVersion` is the
+   workflow's run number), verifies it (installer and app signatures, Universal,
+   `codesign --verify --deep --strict`, App Sandbox, no Velopack, version and build number) and
+   uploads it to App Store Connect with `xcrun altool`. It is not attached to the GitHub Release
+   (it is kept as the `macos-mas-build` artifact), and a failure there does not block the GitHub
+   Release. When the build has finished processing in App Store Connect, select it for the new
+   version and submit it for review by hand.
 
 Notes:
 
@@ -392,8 +409,8 @@ Notes:
   (`workflow_dispatch`). It moves the existing draft to the latest commit and rebuilds it.
 - **To try the build without releasing**, run **Actions → Release → Run workflow** with `dry_run`
   checked, on any branch. It builds, signs, notarizes and verifies the packages for the version in
-  `Cargo.toml` and keeps them as the `macos-build` / `windows-build` artifacts, without touching
-  any release.
+  `Cargo.toml` and keeps them as the `macos-build` / `windows-build` / `macos-mas-build` artifacts,
+  without touching any release and without uploading to App Store Connect.
 - **To discard a failed draft**, delete it with `gh release delete v{version} --yes` (a draft has no
   git tag until it is published, so there is no tag to clean up). `main` still has the bumped version,
   so merge a pull request that reverts `Cargo.toml` / `Cargo.lock` to the previous version before

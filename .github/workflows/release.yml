@@ -11,6 +11,8 @@ name: Release
 # ビルド・署名のジョブは書き込み権限を持たず、Release への書き込みは cargo build を実行しない
 # create-release / upload-release だけが行う。macOS は、依存のビルドスクリプトが動く cargo build
 # （build-macos）と、証明書を扱う署名・公証（package-macos）を別のジョブに分けている。
+# Mac App Store 版（build-mas / package-mas）も同じように分け、.pkg を App Store Connect に上げる
+# （GitHub Release には置かない。dry_run では上げない）。
 
 on:
   push:
@@ -488,6 +490,352 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # Mac App Store 版（#183）。GitHub Release とは別の配布なので、Release には何も置かない。
+  # macOS と同じく、依存のビルドスクリプトが動く cargo build（build-mas）と、証明書と App Store Connect の
+  # API キーを扱う署名・検証・アップロード（package-mas）を別のジョブに分ける。審査への提出は人が行う
+  build-mas:
+    name: Build Mac App Store app
+    needs: check-version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # build-macos と同じ準備（rust-toolchain.toml の版に、Universal にする 2 つのターゲットを足す）
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustc --version
+
+      # Velopack を入れずにビルドし、署名していない Universal の tell.app を組み立てる（証明書は使わない）。
+      # App Store Connect には、前より大きい CFBundleVersion でないと上げられないので、実行ごとに増える
+      # 番号を使う
+      - name: Build Universal app
+        id: build
+        shell: bash
+        env:
+          STAGE: app
+          OUTPUT_DIR: ${{ runner.temp }}/mas
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          packaging/macos/mas/build-pkg.sh
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$OUTPUT_DIR/tell.app/Contents/Info.plist")
+          if [ "$APP_VERSION" != "$VERSION" ]; then
+            echo "::error::tell.app has version $APP_VERSION, but Cargo.toml has $VERSION."
+            exit 1
+          fi
+          echo "app_parent=$OUTPUT_DIR" >> "$GITHUB_OUTPUT"
+
+      # artifact は実行の権限を保たないので、tar にまとめて渡す
+      - name: Archive app
+        id: archive
+        shell: bash
+        env:
+          APP_PARENT: ${{ steps.build.outputs.app_parent }}
+          ARCHIVE_DIR: ${{ runner.temp }}/mas-app
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARCHIVE_DIR"
+          tar -C "$APP_PARENT" -cf "$ARCHIVE_DIR/tell.app.tar" tell.app
+          echo "dir=$ARCHIVE_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-mas-app
+          path: ${{ steps.archive.outputs.dir }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # 署名して .pkg にし、検証してから App Store Connect に上げる。cargo build は実行しない。
+  # dry_run では App Store Connect に上げない（.pkg は artifact で確かめる）
+  package-mas:
+    name: Package and Upload Mac App Store
+    needs: [create-release, check-version, build-mas]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      BUILD_NUMBER: ${{ github.run_number }}
+      UPLOAD: ${{ needs.create-release.outputs.mode != 'dry-run' }}
+    steps:
+      # App Store Connect の API キーは、アップロードするときだけ要る
+      - name: Validate Mac App Store secrets
+        shell: bash
+        env:
+          MAS_CSC_LINK: ${{ secrets.MAS_CSC_LINK }}
+          MAS_CSC_KEY_PASSWORD: ${{ secrets.MAS_CSC_KEY_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_APP_APPLE_ID: ${{ secrets.ASC_APP_APPLE_ID }}
+        run: |
+          set -euo pipefail
+          REQUIRED=(MAS_CSC_LINK MAS_CSC_KEY_PASSWORD MAS_PROVISIONING_PROFILE)
+          if [ "$UPLOAD" = true ]; then
+            REQUIRED+=(ASC_API_KEY_ID ASC_API_ISSUER_ID ASC_API_KEY ASC_APP_APPLE_ID)
+          fi
+          missing=0
+          for secret_name in "${REQUIRED[@]}"; do
+            if [ -z "${!secret_name}" ]; then
+              echo "::error::$secret_name is not configured"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download app
+        uses: actions/download-artifact@v7
+        with:
+          name: macos-mas-app
+          path: ${{ runner.temp }}/mas
+
+      - name: Extract app
+        id: app
+        shell: bash
+        env:
+          ARCHIVE_DIR: ${{ runner.temp }}/mas
+        run: |
+          set -euo pipefail
+          tar -C "$ARCHIVE_DIR" -xf "$ARCHIVE_DIR/tell.app.tar"
+          rm -f "$ARCHIVE_DIR/tell.app.tar"
+          test -d "$ARCHIVE_DIR/tell.app"
+          echo "output_dir=$ARCHIVE_DIR" >> "$GITHUB_OUTPUT"
+
+      # 証明書（Apple Distribution と Mac Installer Distribution を 1 つにまとめた .p12）を一時キーチェーンに
+      # 取り込み、Provisioning Profile を書き出す。後始末のため、場所は先に output に出す
+      - name: Prepare signing
+        id: signing
+        shell: bash
+        env:
+          MAS_CSC_LINK: ${{ secrets.MAS_CSC_LINK }}
+          MAS_CSC_KEY_PASSWORD: ${{ secrets.MAS_CSC_KEY_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+          SIGNING_DIR: ${{ runner.temp }}/mas-signing
+        run: |
+          set -euo pipefail
+          output() { echo "$1=$2" >> "$GITHUB_OUTPUT"; }
+
+          mkdir -p "$SIGNING_DIR"
+          output signing_dir "$SIGNING_DIR"
+          KEYCHAIN="$SIGNING_DIR/tell-mas.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          output keychain "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          # .p12（秘密鍵）は一時ディレクトリに書き出し、security import が失敗しても EXIT で消す
+          CERT_DIR="$(mktemp -d "$RUNNER_TEMP/cert.XXXXXX")"
+          trap 'rm -rf "$CERT_DIR"' EXIT
+          P12="$CERT_DIR/mas.p12"
+          printf '%s' "$MAS_CSC_LINK" | base64 --decode > "$P12"
+          # build-pkg.sh は codesign と productbuild --sign で署名する。ここに無いツールが鍵を使うと許可の
+          # ダイアログを待って止まる（#211）
+          security import "$P12" -k "$KEYCHAIN" -P "$MAS_CSC_KEY_PASSWORD" -f pkcs12 \
+            -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild -T /usr/bin/productbuild
+          rm -f "$P12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+
+          # codesign / productbuild が見つけられるよう、検索の対象に足す
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r line; do
+            line="${line//\"/}"
+            line="${line#"${line%%[![:space:]]*}"}"
+            EXISTING_KEYCHAINS+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
+
+          # 一覧はファイルに受けてから探す（security の失敗は set -e で止める）
+          IDENTITIES_FILE="$CERT_DIR/identities.txt"
+          security find-identity -v "$KEYCHAIN" > "$IDENTITIES_FILE"
+          APP_IDENTITY="$(sed -n -E 's/.*"(Apple Distribution: .*)"$/\1/p' "$IDENTITIES_FILE")"
+          APP_IDENTITY="${APP_IDENTITY%%$'\n'*}"
+          # Mac Installer Distribution の証明書は、キーチェーンでは "3rd Party Mac Developer Installer" の名前
+          INSTALL_IDENTITY="$(sed -n -E 's/.*"((3rd Party Mac Developer Installer|Mac Installer Distribution): .*)"$/\1/p' "$IDENTITIES_FILE")"
+          INSTALL_IDENTITY="${INSTALL_IDENTITY%%$'\n'*}"
+          if [ -z "$APP_IDENTITY" ]; then
+            echo "::error::MAS_CSC_LINK has no Apple Distribution certificate."
+            exit 1
+          fi
+          if [ -z "$INSTALL_IDENTITY" ]; then
+            echo "::error::MAS_CSC_LINK has no Mac Installer Distribution certificate."
+            exit 1
+          fi
+          output app_identity "$APP_IDENTITY"
+          output install_identity "$INSTALL_IDENTITY"
+
+          PROFILE="$SIGNING_DIR/tell.provisionprofile"
+          printf '%s' "$MAS_PROVISIONING_PROFILE" | base64 --decode > "$PROFILE"
+          output provisioning_profile "$PROFILE"
+
+      # build-mas で組み立てた tell.app に Provisioning Profile を埋め込んで署名し、.pkg にする。
+      # .pkg のパスは、このステップの output だけを以降で使う
+      - name: Package
+        id: package
+        shell: bash
+        timeout-minutes: 30
+        env:
+          STAGE: sign
+          OUTPUT_DIR: ${{ steps.app.outputs.output_dir }}
+          APPLE_DISTRIBUTION_IDENTITY: ${{ steps.signing.outputs.app_identity }}
+          APPLE_INSTALLER_IDENTITY: ${{ steps.signing.outputs.install_identity }}
+          PROVISIONING_PROFILE: ${{ steps.signing.outputs.provisioning_profile }}
+          APPLE_KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+        run: |
+          set -euo pipefail
+          # build-pkg.sh の STAGE=sign は、BUILD_NUMBER を tell.app の Info.plist から取る
+          env -u BUILD_NUMBER packaging/macos/mas/build-pkg.sh
+          # build-pkg.sh が作る場所
+          PKG_PATH="$OUTPUT_DIR/tell-$VERSION-mas.pkg"
+          if [ ! -f "$PKG_PATH" ]; then
+            echo "::error::$PKG_PATH was not built."
+            exit 1
+          fi
+          echo "pkg=$PKG_PATH" >> "$GITHUB_OUTPUT"
+
+      # アップロードの前に確かめる。どれかに通らなければ、ここで止まり、artifact にもアップロードにも進まない
+      - name: Verify package
+        shell: bash
+        env:
+          PKG_PATH: ${{ steps.package.outputs.pkg }}
+        run: |
+          set -euo pipefail
+          fail() {
+            echo "::error::$*"
+            exit 1
+          }
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          PLIST_BUDDY=/usr/libexec/PlistBuddy
+
+          [ -n "$PKG_PATH" ] && [ -f "$PKG_PATH" ] || fail "The Mac App Store package was not found: $PKG_PATH"
+
+          # .pkg の署名（Mac Installer Distribution）
+          pkgutil --check-signature "$PKG_PATH" > "$WORK_DIR/pkg-signature.txt"
+          cat "$WORK_DIR/pkg-signature.txt"
+          grep -Eq '(3rd Party Mac Developer Installer|Mac Installer Distribution):' "$WORK_DIR/pkg-signature.txt" ||
+            fail "$PKG_PATH is not signed with a Mac Installer Distribution certificate."
+
+          # .pkg が入れる .app はちょうど 1 つ
+          pkgutil --expand-full "$PKG_PATH" "$WORK_DIR/pkg"
+          find "$WORK_DIR/pkg" -type d -name tell.app -prune > "$WORK_DIR/apps.txt"
+          mapfile -t APPS < "$WORK_DIR/apps.txt"
+          [ "${#APPS[@]}" = 1 ] || fail "$PKG_PATH must contain exactly one tell.app (found ${#APPS[@]})."
+          APP_PATH="${APPS[0]}"
+          PLIST="$APP_PATH/Contents/Info.plist"
+          EXECUTABLE="$APP_PATH/Contents/MacOS/tell"
+
+          # Universal（x86_64 と arm64）
+          ARCHS="$(lipo -archs "$EXECUTABLE")"
+          for arch in x86_64 arm64; do
+            [[ " $ARCHS " == *" $arch "* ]] || fail "Missing $arch architecture in $EXECUTABLE: $ARCHS"
+          done
+
+          # .app の署名（Apple Distribution）と Provisioning Profile
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -dvv "$APP_PATH" > "$WORK_DIR/app-signature.txt" 2>&1
+          grep -q '^Authority=Apple Distribution:' "$WORK_DIR/app-signature.txt" ||
+            fail "$APP_PATH is not signed with an Apple Distribution certificate."
+          [ -f "$APP_PATH/Contents/embedded.provisionprofile" ] || fail "$APP_PATH has no embedded.provisionprofile."
+
+          # App Sandbox
+          codesign -d --entitlements - --xml "$APP_PATH" > "$WORK_DIR/entitlements.plist"
+          SANDBOX="$("$PLIST_BUDDY" -c 'Print :com.apple.security.app-sandbox' "$WORK_DIR/entitlements.plist" 2> /dev/null)" ||
+            fail "$APP_PATH has no com.apple.security.app-sandbox entitlement."
+          [ "$SANDBOX" = true ] || fail "com.apple.security.app-sandbox of $APP_PATH is $SANDBOX, not true."
+
+          # Velopack が含まれていない（実行ファイルは tell だけで、Velopack のクレートの文字列も無い）
+          find "$APP_PATH/Contents/MacOS" -mindepth 1 > "$WORK_DIR/executables.txt"
+          [ "$(cat "$WORK_DIR/executables.txt")" = "$APP_PATH/Contents/MacOS/tell" ] ||
+            fail "$APP_PATH/Contents/MacOS has files other than tell: $(tr '\n' ' ' < "$WORK_DIR/executables.txt")"
+          find "$APP_PATH" -iname '*velopack*' > "$WORK_DIR/velopack-files.txt"
+          [ ! -s "$WORK_DIR/velopack-files.txt" ] || fail "$APP_PATH has Velopack files: $(tr '\n' ' ' < "$WORK_DIR/velopack-files.txt")"
+          # grep の 1 は「無い」、2 以上は読めなかった（どちらも見逃さないよう分けて扱う）
+          status=0
+          LC_ALL=C grep -aqE 'velopack-[0-9]+\.[0-9]+' "$EXECUTABLE" || status=$?
+          case "$status" in
+            0) fail "$EXECUTABLE contains Velopack." ;;
+            1) ;;
+            *) fail "Could not read $EXECUTABLE (grep exited with $status)." ;;
+          esac
+
+          # Bundle ID・版・ビルド番号
+          BUNDLE_ID="$("$PLIST_BUDDY" -c 'Print :CFBundleIdentifier' "$PLIST")"
+          APP_VERSION="$("$PLIST_BUDDY" -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          APP_BUILD="$("$PLIST_BUDDY" -c 'Print :CFBundleVersion' "$PLIST")"
+          [ "$BUNDLE_ID" = net.noncore.tell ] || fail "CFBundleIdentifier is $BUNDLE_ID, not net.noncore.tell."
+          [ "$APP_VERSION" = "$VERSION" ] || fail "CFBundleShortVersionString is $APP_VERSION, but Cargo.toml has $VERSION."
+          [ "$APP_BUILD" = "$BUILD_NUMBER" ] || fail "CFBundleVersion is $APP_BUILD, not $BUILD_NUMBER."
+          echo "Verified $PKG_PATH (version $APP_VERSION, build $APP_BUILD, $ARCHS)"
+
+      - name: Remove signing keychain
+        if: always() && steps.signing.outputs.signing_dir != ''
+        shell: bash
+        env:
+          KEYCHAIN: ${{ steps.signing.outputs.keychain }}
+          SIGNING_DIR: ${{ steps.signing.outputs.signing_dir }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYCHAIN" ]; then
+            security delete-keychain "$KEYCHAIN" || true
+          fi
+          rm -rf "$SIGNING_DIR"
+
+      # .pkg は Actions の artifact にだけ置き、GitHub Release には添付しない
+      - name: Upload Mac App Store artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-mas-build
+          path: ${{ steps.package.outputs.pkg }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      # App Store Connect の API キーで上げる。審査への提出は App Store Connect で人が行う
+      - name: Upload to App Store Connect
+        if: env.UPLOAD == 'true'
+        shell: bash
+        timeout-minutes: 30
+        env:
+          PKG_PATH: ${{ steps.package.outputs.pkg }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_APP_APPLE_ID: ${{ secrets.ASC_APP_APPLE_ID }}
+        run: |
+          set -euo pipefail
+          # 鍵のファイル名に使うので、Key ID の形を確かめる
+          if [[ ! "$ASC_API_KEY_ID" =~ ^[A-Z0-9]+$ ]]; then
+            echo "::error::ASC_API_KEY_ID must be an App Store Connect API key ID (uppercase letters and digits)."
+            exit 1
+          fi
+          # altool は API_PRIVATE_KEYS_DIR の AuthKey_{Key ID}.p8 を読む。鍵は EXIT で消す
+          export API_PRIVATE_KEYS_DIR
+          API_PRIVATE_KEYS_DIR="$(mktemp -d "$RUNNER_TEMP/asc-key.XXXXXX")"
+          trap 'rm -rf "$API_PRIVATE_KEYS_DIR"' EXIT
+          printf '%s' "$ASC_API_KEY" | base64 --decode > "$API_PRIVATE_KEYS_DIR/AuthKey_$ASC_API_KEY_ID.p8"
+
+          xcrun altool --upload-package "$PKG_PATH" --type macos \
+            --apple-id "$ASC_APP_APPLE_ID" --bundle-id net.noncore.tell \
+            --bundle-version "$BUILD_NUMBER" --bundle-short-version-string "$VERSION" \
+            --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+
   build-windows:
     name: Build Windows
     needs: [create-release, check-version]
@@ -590,7 +938,7 @@ jobs:
           retention-days: 7
 
   # 全 OS の成果物がそろってからアップロードし、Draft なら公開する。dry_run では動かさない。
-  # Mac App Store 向けのジョブ（#183）は Apple 側の配布なので needs に含めない。
+  # Mac App Store 向けのジョブ（build-mas / package-mas。#183）は Apple 側の配布なので needs に含めない。
   upload-release:
     name: Upload and Publish Release
     needs: [create-release, check-version, build-windows, package-macos]
