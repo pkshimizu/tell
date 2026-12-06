@@ -38,7 +38,7 @@ if grep -Eq '^velopack v' "$CARGO_TREE_OUT"; then
 fi
 
 # ❌ Bad: cargo tree が失敗しても、SIGPIPE で落ちても「入っていない」になり素通りする
-if cargo tree "${CARGO_ARGS[@]}" | grep -q '^velopack v'; then
+if cargo tree "${CARGO_ARGS[@]}" -e normal --target all --prefix none | grep -Eq '^velopack v'; then
   fail "mas のビルドに velopack が入っています"
 fi
 ```
@@ -52,7 +52,21 @@ fi
 そのまま次の行に進む）。中のコマンドの失敗が、関数の「偽」と区別できなくなる。
 
 そうした関数の中で、失敗を見逃したくないコマンドには `|| fail "..."` を付けて明示的に止める
-（`fail` は、メッセージを出して `exit 1` する関数。関数の中の `exit` はスクリプト全体を止める）。
+（`fail` は、メッセージを出して `exit 1` する関数。関数の中の `exit` は、関数をサブシェルの外で
+呼んだときだけスクリプト全体を止める）。
+
+`$(fn)` やパイプ（`fn | ...`、`... | fn`）の中で呼んだ関数はサブシェルで動くので、`exit` しても
+サブシェルが終わるだけになる。呼ぶ側で、その終了ステータスを確かめる。とくに `local x="$(fn)"` は
+`local` の終了ステータス（0）になり、`set -e` でも止まらない。宣言と代入を分けて書く。
+
+```bash
+# ✅ Good: 代入の終了ステータスは $(fn) の終了ステータスになり、set -e で止まる
+local version
+version="$(read_version)"
+
+# ❌ Bad: read_version の中で fail しても、local が 0 を返すので次の行に進む
+local version="$(read_version)"
+```
 
 ```bash
 fail() {
