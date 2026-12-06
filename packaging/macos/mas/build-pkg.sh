@@ -29,7 +29,11 @@
 #                               .gitignore でコミットしない）。ADHOC=1 のときは要らない
 #   APPLE_KEYCHAIN              署名に使うキーチェーンのパス（任意）
 #   BUILD_NUMBER                CFBundleVersion（任意。既定は Cargo.toml の版）。App Store Connect には、
-#                               同じ版でも前より大きい値でないと上げられない（例: 0.3.0.1）
+#                               前に上げたビルドより大きい値でないと上げられない。Release workflow は
+#                               run number（例: 57）を使うので、手で上げるときは、それまでの run number
+#                               より大きい整数を渡す（例: 1000）。既定の版の形は、上げない手元の確認用
+#                               （workflow の名前を変えると run number は 1 に戻るので、そのときは前より
+#                               大きくなるよう番号を足して渡す）
 #   ADHOC                       1 なら ad-hoc で署名して止める（手元の確認用。App Store には出せない）
 #   STAGE                       all（既定）・app・sign。Release workflow（#183）は、依存のビルドスクリプトが
 #                               動くビルドと、証明書を扱う署名を別のジョブに分けるために使う
@@ -135,7 +139,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   fail "版を読み取れません（App Store には 1.2.3 の形で出す）: $VERSION"
 fi
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
-  fail "BUILD_NUMBER は数を . でつないだ形にしてください（例: 0.3.0.1）: $BUILD_NUMBER"
+  fail "BUILD_NUMBER は数を . でつないだ形にしてください（例: 1000）: $BUILD_NUMBER"
 fi
 PKG_PATH="$OUTPUT_DIR/$APP_NAME-$VERSION-mas.pkg"
 

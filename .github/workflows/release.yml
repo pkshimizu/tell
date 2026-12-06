@@ -517,7 +517,7 @@ jobs:
 
       # Velopack を入れずにビルドし、署名していない Universal の tell.app を組み立てる（証明書は使わない）。
       # App Store Connect には、前より大きい CFBundleVersion でないと上げられないので、実行ごとに増える
-      # 番号を使う
+      # 番号を使う（手で上げるときの番号の付け方は CONTRIBUTING.md の「Mac App Store 版の .pkg を作る」）
       - name: Build Universal app
         id: build
         shell: bash
@@ -735,7 +735,11 @@ jobs:
           # .pkg が入れる .app はちょうど 1 つ
           pkgutil --expand-full "$PKG_PATH" "$WORK_DIR/pkg"
           find "$WORK_DIR/pkg" -type d -name tell.app -prune > "$WORK_DIR/apps.txt"
-          mapfile -t APPS < "$WORK_DIR/apps.txt"
+          # macOS の /bin/bash（3.2）には mapfile が無いので、read で 1 行ずつ読む
+          APPS=()
+          while IFS= read -r app; do
+            APPS+=("$app")
+          done < "$WORK_DIR/apps.txt"
           [ "${#APPS[@]}" = 1 ] || fail "$PKG_PATH must contain exactly one tell.app (found ${#APPS[@]})."
           APP_PATH="${APPS[0]}"
           PLIST="$APP_PATH/Contents/Info.plist"

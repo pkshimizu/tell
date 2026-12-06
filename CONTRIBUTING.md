@@ -258,11 +258,22 @@ $ ADHOC=1 packaging/macos/mas/build-pkg.sh
 ```
 
 証明書がキーチェーンに無いときは、署名の手前で止まる。Provisioning Profile（`*.provisionprofile`）は
-コミットしない（`.gitignore`）。同じ版を App Store Connect に上げ直すときは、`BUILD_NUMBER`
-（`CFBundleVersion`）を前より大きくする。ほかの環境変数はスクリプトの先頭のコメントにある。
+コミットしない（`.gitignore`）。ほかの環境変数はスクリプトの先頭のコメントにある。
 Release workflow（#183）は、`STAGE=app`（ビルドして署名していない `.app` を作る）と `STAGE=sign`
 （その `.app` を署名して `.pkg` にする）を別のジョブで実行し、`.pkg` を App Store Connect に上げる
 （「Release Process」）。
+
+App Store Connect には、前に上げたビルドより大きい `CFBundleVersion`（ビルド番号）でないと上げられない。
+ビルド番号の付け方は次のとおりにそろえる。
+
+- Release workflow は、workflow の run number（`github.run_number`。例: 57）を `BUILD_NUMBER` に使う
+- 手で上げるときは、Actions の Release workflow のそれまでの run number より大きい**整数**を
+  `BUILD_NUMBER` に渡す（例: `BUILD_NUMBER=1000`）。`BUILD_NUMBER` を省くと既定の版の形（例: `0.4.0`）
+  になり、CI で上げた番号より小さくなって断られるので、省くのは App Store Connect に上げない手元の確認だけ
+- 手で上げたあとは、CI の run number がその番号を超えるまで、CI のアップロードが断られる。手で上げるのは
+  CI が使えないときに限る
+- `release.yml` の名前を変えたり作り直したりすると、run number は 1 に戻る。そのときは、前に上げたビルド
+  番号より大きくなるよう、workflow の `BUILD_NUMBER` に番号を足す（例: `run_number` に 1000 を足す）
 
 Apple Distribution の証明書と App Store 向けの Provisioning Profile で署名した `.app` は、手元では
 起動しない。Sandbox の中の動きは、次のどちらかで確かめる。
