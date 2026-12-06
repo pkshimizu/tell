@@ -26,3 +26,6 @@ data/
 
 # Rust (Cargo) build output
 target/
+
+# Mac App Store の Provisioning Profile（packaging/macos/mas/build-pkg.sh に渡す。コミットしない）
+*.provisionprofile

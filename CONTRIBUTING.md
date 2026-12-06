@@ -157,7 +157,9 @@ Electron 版の設定フォルダ（`tell/`）とは分けている。
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）
 - 初めての起動で、Electron 版の `config.json`（設定フォルダの `tell/`）を取り込む。取り込んだことは
   `settings.json` の `electron_import` に記録する。消すと、次の起動でもう一度取り込む
-  （`crates/tell-app/src/migration.rs`）
+  （`crates/tell-app/src/migration.rs`）。Mac App Store 版（`mas` のフィーチャー）は App Sandbox の外を
+  読めないので取り込まない。Sandbox の中では、設定フォルダとログフォルダは
+  `~/Library/Containers/net.noncore.tell/Data/` の下になる
 
 ### 動かす・確かめる
 
@@ -228,7 +230,49 @@ $ VERSION=0.3.0 packaging/macos/pack.sh
 
 ```bash
 $ cargo clippy -p tell-app --all-targets --no-default-features --features mas -- -D warnings
+$ cargo test -p tell-app --no-default-features --features mas
 ```
+
+### Mac App Store 版の .pkg を作る
+
+`packaging/macos/mas/build-pkg.sh` が、Mac App Store 向けの `.pkg` を作る（#180。GitHub Releases 向けの
+Velopack のものとは別）。
+
+1. `--no-default-features --features mas` で arm64 と x86_64 をビルドし、Universal の `tell.app` を
+   組み立てる（Velopack が入っていないことも確かめる）。Info.plist には、`packaging/macos/Info.plist.in`
+   に `LSApplicationCategoryType`（`public.app-category.developer-tools`）と
+   `ITSAppUsesNonExemptEncryption`（`false`）を足す
+2. Provisioning Profile を `Contents/embedded.provisionprofile` に埋め込み、App Sandbox の entitlements
+   （`packaging/macos/mas/tell.entitlements`。`app-sandbox` と `network.client`。App ID とチーム ID は
+   Provisioning Profile から足す）を付けて、Apple Distribution の証明書で `codesign` する
+3. `productbuild` で `target/mas/tell-{版}-mas.pkg` を作り、Mac Installer Distribution の証明書で署名する
+
+```bash
+$ APPLE_DISTRIBUTION_IDENTITY="Apple Distribution: Name (TEAMID)" \
+  APPLE_INSTALLER_IDENTITY="3rd Party Mac Developer Installer: Name (TEAMID)" \
+  PROVISIONING_PROFILE=path/to/tell.provisionprofile \
+  packaging/macos/mas/build-pkg.sh
+
+# 証明書が無い手元: ad-hoc で署名した Sandbox の .app（target/mas/tell.app）だけを作る
+$ ADHOC=1 packaging/macos/mas/build-pkg.sh
+```
+
+証明書がキーチェーンに無いときは、署名の手前で止まる。Provisioning Profile（`*.provisionprofile`）は
+コミットしない（`.gitignore`）。同じ版を App Store Connect に上げ直すときは、`BUILD_NUMBER`
+（`CFBundleVersion`）を前より大きくする。ほかの環境変数はスクリプトの先頭のコメントにある。
+
+Apple Distribution の証明書と App Store 向けの Provisioning Profile で署名した `.app` は、手元では
+起動しない。Sandbox の中の動きは、次のどちらかで確かめる。
+
+- **本番と同じ条件**（Keychain に資格情報を保存できることを含む）: TestFlight（Mac）で入れて確かめる。
+  または、`APPLE_DISTRIBUTION_IDENTITY` に Apple Development の証明書、`PROVISIONING_PROFILE` に
+  Mac App Development の Provisioning Profile（同じ App ID。その Mac を登録したもの）を渡して作り、
+  `target/mas/tell.app` を起動する。どちらも entitlements に `com.apple.application-identifier` と
+  `com.apple.developer.team-identifier` が入るので、Keychain のアクセスグループが本番と同じになる
+- **`ADHOC=1` の ad-hoc 版**: Sandbox で起動すること、GitHub の API に通信できること、設定が
+  `~/Library/Containers/net.noncore.tell/` に保存されること、アップデートのカード、Electron 版の設定を
+  取り込まないことは確かめられる。application-identifier と team-identifier が入らないので、Keychain に
+  資格情報を保存できるか（と保存先のアクセスグループ）は本番と同じ条件では確かめられない
 
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。

@@ -10,10 +10,13 @@
 //!
 //! `settings.json` に登録したアカウントがあるときは、Electron 版のアカウントのうち、まだ無いものだけを
 //! 足し、テーマなどの表示の設定は今の値を残す。アカウントが無いときは、表示の設定も Electron 版の値にする。
+//!
+//! Mac App Store 版（`mas` のフィーチャー、#180）は App Sandbox の中で動き、Electron 版の設定フォルダを
+//! 読めないので、取り込まない（[`electron_dir_to_import`]）。
 
 use std::fmt;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use chrono::{SecondsFormat, Utc};
 use tell_core::electron_config::{ElectronConfigError, parse_electron_config};
@@ -25,6 +28,16 @@ use crate::settings_store::{LoadStatus, SettingsStore};
 /// Electron 版の設定のファイル名。
 pub const ELECTRON_CONFIG_FILE: &str = "config.json";
 
+/// 取り込む Electron 版の設定フォルダ。Mac App Store 版（`mas`）は Sandbox の外を読めないので、
+/// 取り込まない（`None` を返す）。
+pub fn electron_dir_to_import(electron_dir: Option<PathBuf>) -> Option<PathBuf> {
+    if cfg!(feature = "mas") {
+        None
+    } else {
+        electron_dir
+    }
+}
+
 /// 取り込みの結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportOutcome {
@@ -32,6 +45,8 @@ pub enum ImportOutcome {
     AlreadyImported,
     /// Electron 版の設定が無い（何もしない。記録も残さない）
     NotFound,
+    /// 取り込まないビルド（Mac App Store 版。何もしない。記録も残さない）
+    Disabled,
     /// 取り込んだ
     Imported {
         /// 足したアカウントの数
@@ -149,22 +164,28 @@ pub struct Startup {
 
 /// `settings.json` を読み込み、Electron 版の設定を取り込む。
 ///
-/// `config_dir` は tell の設定フォルダ、`electron_dir` は Electron 版の設定フォルダ。
+/// `config_dir` は tell の設定フォルダ、`electron_dir` は Electron 版の設定フォルダ。`electron_dir` が
+/// `None` なら取り込まない（Mac App Store 版。[`electron_dir_to_import`]）。
 pub fn load_settings(
     config_dir: &Path,
-    electron_dir: &Path,
+    electron_dir: Option<&Path>,
     credentials: &dyn CredentialStore,
 ) -> Startup {
     let mut store = SettingsStore::new(config_dir);
     let (mut settings, load_status) = store.load();
-    let imported_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
-    let import = import_and_save(
-        &store,
-        &mut settings,
-        &electron_dir.join(ELECTRON_CONFIG_FILE),
-        credentials,
-        &imported_at,
-    );
+    let import = match electron_dir {
+        Some(electron_dir) => {
+            let imported_at = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+            import_and_save(
+                &store,
+                &mut settings,
+                &electron_dir.join(ELECTRON_CONFIG_FILE),
+                credentials,
+                &imported_at,
+            )
+        }
+        None => Ok(ImportOutcome::Disabled),
+    };
     match &import {
         Ok(ImportOutcome::Imported {
             accounts,
@@ -270,7 +291,7 @@ mod tests {
     fn imports_accounts_repositories_and_display_settings() {
         let dirs = dirs_with_electron_config(Some(CONFIG));
         let credentials = MemoryStore::default();
-        let startup = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let startup = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
 
         assert_eq!(startup.load_status, LoadStatus::Missing);
         assert_eq!(
@@ -317,14 +338,14 @@ mod tests {
     fn does_not_import_twice() {
         let dirs = dirs_with_electron_config(Some(CONFIG));
         let credentials = MemoryStore::default();
-        let first = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let first = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(first.import, Ok(ImportOutcome::Imported { .. })));
 
         // 取り込んだあとに PAT を替えても、次の起動で戻さない
         credentials
             .set(GITHUB_SERVICE, ALICE, &Secret::new("ghp_new"))
             .unwrap();
-        let second = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let second = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert_eq!(second.import.unwrap(), ImportOutcome::AlreadyImported);
         assert_eq!(second.settings, first.settings);
         assert_eq!(token(&credentials, ALICE).as_deref(), Some("ghp_new"));
@@ -334,7 +355,7 @@ mod tests {
     fn nothing_happens_without_the_electron_config() {
         let dirs = dirs_with_electron_config(None);
         let credentials = MemoryStore::default();
-        let startup = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let startup = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert_eq!(startup.import.unwrap(), ImportOutcome::NotFound);
         assert_eq!(startup.settings, Settings::default());
         // 記録も残さない（保存もしない）
@@ -343,17 +364,63 @@ mod tests {
     }
 
     #[test]
+    fn does_not_import_when_the_import_is_disabled() {
+        // Mac App Store 版: Electron 版の設定があっても読まない
+        let dirs = dirs_with_electron_config(Some(CONFIG));
+        let credentials = MemoryStore::default();
+        let startup = load_settings(&dirs.config, None, &credentials);
+        assert_eq!(startup.import.unwrap(), ImportOutcome::Disabled);
+        assert_eq!(startup.load_status, LoadStatus::Missing);
+        assert_eq!(startup.settings, Settings::default());
+        assert!(!startup.settings.is_electron_imported());
+        // 記録も残さない（保存もしない）。PAT も置かない
+        assert!(!dirs.config.join(SETTINGS_FILE).exists());
+        assert!(credentials.keys().is_empty());
+    }
+
+    #[test]
+    fn disabled_import_keeps_saved_settings() {
+        let dirs = dirs_with_electron_config(Some(CONFIG));
+        let credentials = MemoryStore::default();
+        let store = SettingsStore::new(&dirs.config);
+        let saved = Settings {
+            theme: ThemeMode::Light,
+            ..Settings::default()
+        };
+        store.save(&saved).unwrap();
+
+        let startup = load_settings(&dirs.config, None, &credentials);
+        assert_eq!(startup.import.unwrap(), ImportOutcome::Disabled);
+        assert_eq!(startup.load_status, LoadStatus::Loaded);
+        assert_eq!(startup.settings, saved);
+        assert!(credentials.keys().is_empty());
+    }
+
+    /// `mas` のフィーチャーのときだけ、Electron 版の設定を取り込まない。
+    #[test]
+    fn imports_the_electron_config_except_in_the_mas_build() {
+        let electron_dir = PathBuf::from("/home/alice/.config/tell");
+        let expected = if cfg!(feature = "mas") {
+            None
+        } else {
+            Some(electron_dir.clone())
+        };
+        assert_eq!(electron_dir_to_import(Some(electron_dir)), expected);
+        assert_eq!(electron_dir_to_import(None), None);
+    }
+
+    #[test]
     fn a_broken_electron_config_is_retried_on_the_next_launch() {
         let dirs = dirs_with_electron_config(Some(r#"{"settings": "#));
         let credentials = MemoryStore::default();
-        let failed = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let failed = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(failed.import, Err(ImportError::Parse(_))));
         assert_eq!(failed.settings, Settings::default());
         assert!(!dirs.config.join(SETTINGS_FILE).exists());
 
         // 直したあとの起動で取り込む
         fs::write(dirs.electron.join(ELECTRON_CONFIG_FILE), CONFIG).unwrap();
-        let retried = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let retried = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(retried.import, Ok(ImportOutcome::Imported { .. })));
         assert_eq!(retried.settings.github.accounts.len(), 2);
     }
@@ -362,13 +429,13 @@ mod tests {
     fn a_credential_failure_is_retried_without_changing_settings() {
         let dirs = dirs_with_electron_config(Some(CONFIG));
         let failing = MemoryStore::failing_on(ALICE);
-        let failed = load_settings(&dirs.config, &dirs.electron, &failing);
+        let failed = load_settings(&dirs.config, Some(&dirs.electron), &failing);
         assert!(matches!(failed.import, Err(ImportError::Credential(_))));
         assert_eq!(failed.settings, Settings::default());
         assert!(!dirs.config.join(SETTINGS_FILE).exists());
 
         let credentials = MemoryStore::default();
-        let retried = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let retried = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(retried.import, Ok(ImportOutcome::Imported { .. })));
         assert_eq!(
             token(&credentials, ALICE).as_deref(),
@@ -382,7 +449,7 @@ mod tests {
         // 設定フォルダの場所にファイルを置いて、保存できなくする
         fs::write(&dirs.config, "").unwrap();
         let credentials = MemoryStore::default();
-        let failed = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let failed = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(
             matches!(failed.import, Err(ImportError::Save(_))),
             "{:?}",
@@ -390,7 +457,7 @@ mod tests {
         );
 
         fs::remove_file(&dirs.config).unwrap();
-        let retried = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let retried = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(
             retried.import,
             Ok(ImportOutcome::Imported { accounts: 2, .. })
@@ -404,7 +471,7 @@ mod tests {
         // settings.json を読めない（フォルダになっている）
         fs::create_dir_all(dirs.config.join(SETTINGS_FILE)).unwrap();
         let credentials = MemoryStore::default();
-        let startup = load_settings(&dirs.config, &dirs.electron, &credentials);
+        let startup = load_settings(&dirs.config, Some(&dirs.electron), &credentials);
         assert!(matches!(startup.load_status, LoadStatus::Unreadable { .. }));
         assert!(matches!(startup.import, Err(ImportError::Save(_))));
         assert!(credentials.keys().is_empty());
@@ -511,7 +578,7 @@ mod tests {
     fn import_errors_do_not_contain_tokens() {
         let dirs = dirs_with_electron_config(Some(CONFIG));
         let failing = MemoryStore::failing_on(ALICE);
-        let startup = load_settings(&dirs.config, &dirs.electron, &failing);
+        let startup = load_settings(&dirs.config, Some(&dirs.electron), &failing);
         let error = startup.import.unwrap_err();
         assert!(!error.to_string().contains("ghp_alice_secret"));
         assert!(!format!("{error:?}").contains("ghp_alice_secret"));
