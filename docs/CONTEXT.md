@@ -44,6 +44,7 @@ GitHub Releases で、アプリ内アップデートに対応している。
   `cargo fmt` / `cargo clippy -D warnings` / `cargo test` も通す。
 - 分岐や状態遷移を含むロジックにはテストを付ける（`docs/rules/testing.md`）。
 - `.github/workflows/` を変えるときは `docs/rules/ci-workflow.md` に従う。
+- bash のスクリプト（`*.sh`、ワークフローの `run:`）を書くときは `docs/rules/shell-script.md` に従う。
 - 画面（Electron 版の `src/renderer/routes` / `features`、Rust 版の `ui/screens`）は、自前の部品
   （`components`）だけを使う。詳しくは `CLAUDE.md`。
 - PR は CI（`.github/workflows/ci.yml` の `check`）の合格がマージの条件。
