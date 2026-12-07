@@ -1,4 +1,0 @@
-provider: github
-owner: pkshimizu
-repo: tell
-updaterCacheDirName: tell-updater
