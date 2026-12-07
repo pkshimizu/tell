@@ -152,6 +152,8 @@ Velopack で行う。
 
 - **リポジトリの構成**: 同じリポジトリのルートに Cargo の workspace を置く。移植の間は Electron の
   コード（`src/`・`package.json`）と並べておき、切り替えのリリースで Electron のコードを消す。
+  （注記: Electron 版を使っている人がいないため、人の判断で順番を変え、切り替えのリリース（#222）の
+  前に #223 で消した。）
   - `crates/tell-core`: UI にも通信にも依存しない純粋なロジック。モデル、GraphQL の応答の変換、
     レビュアー・チェックの集約、PR ツリー、絞り込み・並べ替え・グループ化、更新時刻の色、
     相対時刻の文言、更新の状態遷移（`update-state.ts` の移植）、Electron の設定の解釈。
@@ -241,7 +243,8 @@ Velopack で行う。
     2 つ以上前の版からは完全なパッケージになる。Pre-release を配る必要が出たら `GithubSource` に替える。
   - `.pkg` で入れた直後の最初の更新は、手元に元のパッケージが無いため完全なパッケージになる。
     2 回目の更新から差分を使う（#211 で実機で確かめた）。
-- **バージョンの正は Cargo の workspace に移す**: 切り替えのリリースで Electron を消すと、
+- **バージョンの正は Cargo の workspace に移す**: 切り替えのリリースで Electron を消すと（注記: #223 で
+  切り替えのリリースの前に消した）、
   `package.json` はリリース用のスクリプト（`.github/scripts/*.mjs` のテスト）のためだけに残る。
   そこで `Cargo.toml` の `[workspace.package] version` を正にし、`prepare-release.yml` と
   `check-version` をそちらに合わせる。番号は Electron 版の続き（次は 0.3.0）にする。
@@ -268,7 +271,7 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
 
 | Issue | 内容                                                 | 扱い               | Rust + Slint での進め方                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----- | ---------------------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #208  | Drizzle 時代の型 import とドキュメントの整理         | **閉じる**         | Electron のコードは切り替えのリリースで消えるので、型の修正は要らない。ドキュメントは、ステップ 12 で CLAUDE.md・CONTRIBUTING を書き直すときに、Drizzle / SQLite の記述も消す。                                                                                                                                                                                                                                        |
+| #208  | Drizzle 時代の型 import とドキュメントの整理         | **閉じる**         | Electron のコードは切り替えのリリースで消えるので、型の修正は要らない。ドキュメントは、ステップ 12 で CLAUDE.md・CONTRIBUTING を書き直すときに、Drizzle / SQLite の記述も消す。（注記: Electron のコードと Drizzle / SQLite の記述は、切り替えのリリースの前に #223 で消した。）                                                                                                                                       |
 | #189  | 新アイコン（ベル）                                   | **書き換え**       | デザイン（`design/app-icon.pen` と 1024px の書き出し 2 枚）はそのまま。生成するものを、macOS の `.icns`（`.app` と `vpk pack --icon`）、Windows の `.ico`（実行ファイルのリソースと `vpk pack --icon`）、Slint のウィンドウのアイコン（PNG）に変える。`electron-builder.base.yml` の変更はなくす。                                                                                                                     |
 | #180  | MAS 向けのビルド設定                                 | **書き換え**       | electron-builder の代わりに、`mas` のフィーチャー（Velopack を外す）でビルドする。App Sandbox の entitlements（`app-sandbox` と `network.client`）、Info.plist の項目（`LSApplicationCategoryType`、`ITSAppUsesNonExemptEncryption`）、Provisioning Profile の埋め込み。`package.json` の `author` / `homepage` の修正は、`Cargo.toml` の `authors` / `homepage` に移す。                                              |
 | #181  | Apple Developer / App Store Connect の準備（手作業） | **ほぼそのまま**   | 必要なもの（App Sandbox、Apple Distribution と Mac Installer Distribution の証明書、Provisioning Profile、App レコード、API キー、Secrets）は変わらない。Electron に関する記述だけ直す。                                                                                                                                                                                                                               |
@@ -324,6 +327,9 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
 | 10 パッケージ作りとリリースの workflow                       | #221  | #211、#219         |
 | 11 突き合わせと切り替えのリリース                            | #222  | #218、#220、#221   |
 | 12 後片付けとドキュメント                                    | #223  | #222               |
+
+注記（順番の変更）: Electron 版を使っている人がいないため、人の判断で 11 と 12 の順番を入れ替えた。
+#223 を先に行い（依存なし）、#222 は #223 を待つ（#222 ← #218、#220、#221、#223）。
 
 ## 実装方針
 
@@ -474,6 +480,11 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
 
 ### 11. 機能の突き合わせと、切り替えのリリース
 
+> 注記（順番の変更）: 人の判断で、ステップ 12（#223）を先に行い、このステップ（#222）は #223 を待つ
+> ことにした。#222 では、下の事前の検証（機能の一覧の突き合わせ、設定の取り込み、テスト用の Release
+> での更新）は行わず、公開した 0.3.0 で人が確かめる。README の案内（Electron 版を消してから Rust 版を
+> 入れる、`.pkg` を先に案内する）と「Made with Slint」のバッジは #223 で書いた。
+
 - 「移植する機能の一覧」を上から順に、Electron 版と並べて確かめる（macOS と Windows、ライト /
   ダーク、アカウント 2 つ、認証エラー、レート制限、PR が無い、リポジトリが未登録、スタックした PR）。
 - Electron 版の設定がある状態で Rust 版を入れ、設定の取り込みを両方の OS で確かめる。Electron 版を
@@ -486,6 +497,9 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
 - 本番の切り替えのリリース（0.3.0）。
 
 ### 12. 後片付けとドキュメント
+
+> 注記（順番の変更）: 切り替えのリリース（ステップ 11、#222）の前に行った（#223）。README の
+> Electron 版からの移り方の案内と「Made with Slint」のバッジも、ここで書いた。
 
 - Electron のコードと設定を消す（`src/`、`electron.vite.config.ts`、`electron-builder*.yml`、
   `build/entitlements.mac.plist`、`dev-app-update.yml`、`tsconfig*.json`、React / Electron の依存）。
@@ -543,6 +557,7 @@ Rust 版に入れ替える計画だった。Electron 版の設定の取り込み
   - **Velopack の署名に要る証明書が増える**: Developer ID Installer の証明書は、#211 で用意して
     登録した（`CSC_INSTALLER_LINK` / `CSC_INSTALLER_KEY_PASSWORD`）。
   - **2 つのコードを持つ期間の負担**: 移植の間、Electron 版には不具合の修正だけを入れる。
+    （注記: Electron のコードは #223 で切り替えのリリースの前に消した。）
   - **書き換える前の Issue に Electron 版で着手される**: B-1 をパート A の前に済ませる。書き換える
     までは、`/za:fix-issue` や `server:loop` に拾われないよう ToDo に移さない。
   - **Slint のライセンスの条件**: 無償ライセンスの表示の条件を守る。条件が合わなければ、

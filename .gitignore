@@ -1,8 +1,5 @@
 node_modules
-dist
-out
 .DS_Store
-.eslintcache
 *.log*
 
 .idea
@@ -10,19 +7,6 @@ out
 .claude/*
 !.claude/rules/
 .vscode
-
-# Build directory - ignore all except essential files
-build/*
-!build/icon.png
-!build/icon.ico
-!build/icon.icns
-!build/entitlements.mac.plist
-
-# Database
-data/
-*.db
-*.db-shm
-*.db-wal
 
 # Rust (Cargo) build output
 target/

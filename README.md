@@ -1,9 +1,12 @@
 # tell
 
 <div align="center">
-  <img src="resources/icon.png" alt="tell Logo" width="128" height="128">
+  <img src="assets/icon.png" alt="tell Logo" width="128" height="128">
   <h3>Your Personal GitHub Assistant</h3>
   <p>tell automatically collects and monitors information that matters to you from GitHub</p>
+  <p>
+    <a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" alt="Made with Slint" height="60"></a>
+  </p>
 </div>
 
 ## ✨ Features
@@ -40,31 +43,63 @@ tell is a desktop application that helps you stay on top of your GitHub activiti
 
 Get the latest binaries from the [GitHub Releases](https://github.com/pkshimizu/tell/releases) page.
 
-- **Windows**: Download `tell-{version}-win-setup.exe` and run the installer.
-- **macOS**: Download `tell-{version}-universal-mac.dmg` (Universal: Intel & Apple Silicon), open it,
-  drag `tell.app` to the `Applications` folder shown in the DMG window, and launch tell from Applications.
+- **macOS** (Universal: Intel & Apple Silicon)
+  - **Installer (recommended)**: Download `tell-osx-Setup.pkg`, open it and follow the installer.
+    tell is installed in the `Applications` folder.
+  - **Portable**: Download `tell-osx-Portable.zip`, unzip it and move `tell.app` to the
+    `Applications` folder.
+- **Windows** (x64)
+  - **Installer (recommended)**: Download `tell-win-Setup.exe` and run it. tell is installed in
+    `%LocalAppData%\tell` and added to the Start menu.
+  - **Portable**: Download `tell-win-Portable.zip`, unzip it anywhere and run `tell.exe`.
+
+### Upgrading from the Electron Version (v0.2.x or Earlier)
+
+tell v0.3.0 and later are a rewrite in Rust + [Slint](https://slint.dev). The Electron version
+(v0.2.x or earlier) cannot update itself to the new version, so install it by hand once:
+
+1. **Uninstall the Electron version.**
+   - **macOS**: Quit tell and move `tell.app` from the `Applications` folder to the Trash.
+   - **Windows**: Quit tell and uninstall it from **Settings → Apps → Installed apps**.
+2. **Install the new version** as described in [Download a Release](#download-a-release).
+3. **Launch tell.** On the first launch, tell imports the settings of the Electron version: your
+   GitHub accounts and their Personal Access Tokens, the selected repositories, the theme and the
+   pull request list settings. Uninstalling the Electron version keeps its settings folder
+   (`~/Library/Application Support/tell` on macOS, `%APPDATA%\tell` on Windows), so you do not need
+   to enter your tokens again. The window position is not imported. If an account has no token
+   saved, update its token in **Settings → GitHub → Update Token**.
+
+Notes:
+
+- **Windows**: The two versions are installed in different folders (the Electron version in
+  `%LocalAppData%\Programs\tell`, the new version in `%LocalAppData%\tell`). If you do not uninstall
+  the Electron version, both stay installed.
+- **The Electron version keeps failing to check for updates.** Releases from v0.3.0 on do not
+  include the update files of the Electron version (`latest.yml` / `latest-mac.yml`), so it cannot
+  find a new version. Uninstall it and install the new version by hand.
+- tell keeps the Electron version's settings folder as it is. After you have checked that your
+  settings were imported, you can delete it.
 
 ### Updates
 
-tell v0.2.0 or later installed from GitHub Releases updates itself. It checks for a new version shortly after launch,
-every 6 hours, and when you click **Check for updates** in **Settings → General**. A new version is
-downloaded in the background, and tell asks you to restart: choose **Restart now** to update
-immediately, or **Later** to install it the next time you quit tell.
+tell installed from GitHub Releases updates itself with [Velopack](https://velopack.io). It checks
+for a new version 10 seconds after launch, every 6 hours, and when you click **Check for updates**
+in **Settings → General**. A new version is downloaded in the background, and tell asks you to
+restart: choose **Restart now** to update immediately, or **Later** to install it when you quit
+tell. When updating from the previous version, only the difference is downloaded.
 
-- **macOS**: Updates are applied only when tell runs from the `Applications` folder. If you launch it
-  directly from the DMG, move it to `Applications` first.
-- **Builds from source** (`npm run build:win` / `npm run build:mac`) do not receive updates.
-
-> **Upgrading from v0.1.0 or earlier**: these versions cannot update themselves. Install the latest
-> release once by hand: on Windows, install `tell-{version}-win-setup.exe` and delete the old portable
-> `tell-{version}-win.exe`; on macOS, replace `tell.app` in `Applications` with the one from the DMG.
+- **Builds from source** (`cargo run`, `cargo build`) do not receive updates. The reason is shown in
+  **Settings → General**.
 
 ### Build from Source
 
 #### Prerequisites
 
-- [Node.js](https://nodejs.org/) 20 or later
 - [Git](https://git-scm.com/)
+- [rustup](https://rustup.rs/). The Rust version is pinned in `rust-toolchain.toml` and installed
+  automatically the first time you run `cargo`
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`)
+- **Windows**: Visual Studio Build Tools with the C++ workload and the Windows SDK
 
 1. **Clone the repository**
 
@@ -73,25 +108,24 @@ immediately, or **Later** to install it the next time you quit tell.
    cd tell
    ```
 
-2. **Install dependencies**
+2. **Build and run**
 
    ```bash
-   npm install
+   # Run a development build
+   cargo run
+
+   # Build a release binary (target/release/tell, or tell.exe on Windows)
+   cargo build --release
    ```
 
-3. **Build for your platform**
+3. **macOS: assemble `tell.app`** (unsigned)
 
    ```bash
-   # For Windows
-   npm run build:win
-
-   # For macOS
-   npm run build:mac
+   packaging/macos/build-app.sh
+   open target/macos/tell.app
    ```
 
-4. **Run the application**
-   - **Windows**: Run `dist/tell-{version}-win-setup.exe` to install it, or run `dist/win-unpacked/tell.exe` directly
-   - **macOS**: Open `dist/mac-universal/tell.app`
+See [CONTRIBUTING.md](CONTRIBUTING.md) for building the release packages.
 
 ## 🚀 Getting Started
 
@@ -176,8 +210,8 @@ To use tell, you need to create a GitHub Personal Access Token:
 #### Application Won't Start
 
 - **Windows**: Check Windows Defender or antivirus settings
-- **macOS**: Released DMG builds are signed and notarized, so no extra step is needed.
-  If you built the app from source, the binary is unsigned — allow it in
+- **macOS**: Released builds (`.pkg` and the portable ZIP) are signed and notarized, so no extra
+  step is needed. If you built the app from source, the app is unsigned — allow it in
   System Settings → Privacy & Security.
 
 ### Getting Help
@@ -198,9 +232,10 @@ tell is open source software licensed under the MIT License. See the LICENSE fil
 
 ## 🙏 Acknowledgments
 
-- Built with [Electron](https://www.electronjs.org/), [React](https://react.dev/), and [TypeScript](https://www.typescriptlang.org/)
-- Icons from [React Icons](https://react-icons.github.io/react-icons/)
-- UI components powered by [Material-UI](https://mui.com/)
+- Built with [Rust](https://www.rust-lang.org/) and [Slint](https://slint.dev) (used under the
+  Slint Royalty-free License 2.0)
+- In-app updates powered by [Velopack](https://velopack.io)
+- Icons from [Material Design Icons](https://fonts.google.com/icons) (Apache License 2.0)
 
 ---
 

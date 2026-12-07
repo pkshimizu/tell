@@ -1,5 +1,4 @@
 # tell の Rust + Slint 版（#224）の Cargo の workspace。
-# spikes/ の試作はそれぞれ独立した workspace にしてあり、ここには入れない（#223 で消す）。
 [workspace]
 resolver = "3"
 members = ["crates/tell-core", "crates/tell-app"]

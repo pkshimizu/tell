@@ -2,118 +2,32 @@
 
 This document provides information for developers who want to contribute to tell.
 
-## Development Environment Setup
+## 開発
 
-### Recommended IDE
-
-- [VSCode](https://code.visualstudio.com/) + [ESLint](https://marketplace.visualstudio.com/items?itemName=dbaeumer.vscode-eslint) + [Prettier](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
-
-### Requirements
-
-- Node.js 22.12.0 or higher (CI builds with Node.js 22)
-- npm 9.0.0 or higher
-- Git
-
-### Project Setup
-
-```bash
-# Clone the repository
-$ git clone https://github.com/pkshimizu/tell.git
-$ cd tell
-
-# Install dependencies
-$ npm install
-```
-
-## Development
-
-### Start Development Server
-
-```bash
-$ npm run dev
-```
-
-The development server will start with hot reload enabled. The application will automatically reload when you make changes to the code.
-
-### Code Quality Checks
-
-```bash
-# TypeScript type checking
-$ npm run typecheck
-
-# ESLint code checking
-$ npm run lint
-
-# Prettier code formatting
-$ npm run format
-
-# Run all checks
-$ npm run fix
-```
-
-### Testing
-
-```bash
-# Run tests
-$ npm test
-
-# Check test coverage
-$ npm run test:coverage
-```
-
-## Building
-
-### Building for Each Platform
-
-```bash
-# For Windows
-$ npm run build:win
-
-# For macOS (unsigned Universal ZIP for local use)
-$ npm run build:mac
-```
-
-Local builds do not embed the update configuration, so they never receive in-app updates.
-Releases no longer ship the Electron version: the Release workflow builds the Rust + Slint version
-(see [Release Process](#release-process)).
-
-### Build Without Packaging (for testing)
-
-```bash
-$ npm run build:unpack
-```
-
-### Build configuration
-
-electron-builder settings are split into three files:
-
-| File                           | Purpose                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| `electron-builder.base.yml`    | Shared settings (app ID, files, icons, NSIS installer, GitHub `publish`)       |
-| `electron-builder.yml`         | Local build: unsigned Universal ZIP, `publish: null` (no update configuration) |
-| `electron-builder.release.yml` | Former CI release build (no longer used by the Release workflow; #223)         |
-
-The latter two `extends` the base file. `mac.target` is intentionally declared in each
-derived file instead of the base one, because `extends` concatenates arrays — putting it
-in the base would produce both a ZIP and a DMG. For the same reason `publish` is a mapping,
-not an array.
-
-The release asset file names of the Rust + Slint version are defined once in
-`.github/scripts/release-state.mjs` (`releaseAssets`); see [Release Artifacts](#release-artifacts).
-
-## Rust + Slint 版（移植中）
-
-tell を Rust + Slint に移している（#224、プランは `docs/plans/done/20261202-port-to-rust-slint.md`）。
-Rust 版のコードは、リポジトリのルートの Cargo の workspace にある。`spikes/` の試作はそれぞれ独立した
-workspace で、ここには入らない。
+tell は Rust + [Slint](https://slint.dev) のデスクトップアプリ（macOS / Windows）。コードはリポジトリの
+ルートの Cargo の workspace にある。Electron 版（`src/`）は #223 で消した。移植の経緯とプランは
+`docs/plans/done/20261202-port-to-rust-slint.md`（#224）。
 
 ### 必要なもの
 
+- Git
 - [rustup](https://rustup.rs/)。Rust の版は `rust-toolchain.toml` で決めてあり、`cargo` を初めて動かした
   ときに rustup が入れる（自動で入らないときは `rustup toolchain install`）
 - macOS: Xcode の Command Line Tools
 - Windows: Visual Studio の Build Tools（C++ のワークロードと Windows SDK。リソースの埋め込みに `rc.exe`
   を使う）
+- Node.js 22 と npm（リリース用スクリプト `.github/scripts/*.mjs` のテストと、リポジトリ全体の整形に
+  使う。アプリのビルドには要らない）
+
+```bash
+$ git clone https://github.com/pkshimizu/tell.git
+$ cd tell
+$ npm ci
+```
+
+エディタは、[rust-analyzer](https://rust-analyzer.github.io/) と Slint の拡張（VS Code の
+[Slint](https://marketplace.visualstudio.com/items?itemName=Slint.slint) など）を入れると、`.slint` の
+補完とプレビューが使える。
 
 ### 構成
 
@@ -133,7 +47,12 @@ ui/
 └── translations/       # 翻訳の .po（#132。置くと build.rs が組み込む）
 assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
 packaging/macos/        # .app の組み立て（build-app.sh）と Velopack のパッケージ作り（pack.sh）
+├── mas/                # Mac App Store 版の .pkg 作り（build-pkg.sh）
 packaging/windows/      # Velopack のパッケージ作り（pack.ps1）
+.github/scripts/        # リリースの workflow が使うスクリプト（*.mjs）とテスト（vitest）
+site/                   # LP（tell.noncore.net）
+docs/                   # プラン（plans/）と決まり（rules/）
+package.json            # リリース用スクリプトのテスト（vitest）と整形（prettier）だけに使う
 ```
 
 設定とログのフォルダ（`crates/tell-core/src/app_dirs.rs`）:
@@ -143,7 +62,7 @@ packaging/windows/      # Velopack のパッケージ作り（pack.ps1）
 | macOS   | `~/Library/Application Support/net.noncore.tell/` | `~/Library/Logs/net.noncore.tell/`  |
 | Windows | `%APPDATA%\noncore\tell\config\`                  | `%LOCALAPPDATA%\noncore\tell\logs\` |
 
-Electron 版の設定フォルダ（`tell/`）とは分けている。
+Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る）とは分けている。
 
 保存するもの（#216）:
 
@@ -176,10 +95,19 @@ $ cargo fmt --all
 $ cargo clippy --workspace --all-targets -- -D warnings
 $ cargo test --workspace
 
+# リポジトリ全体の整形（prettier）と、リリース用スクリプトのテスト（vitest）。
+# CI の check ジョブは npm run format:check と npm test を行う
+$ npm run fix
+
 # 実機の資格情報の保存場所と、実際の GitHub を使うテスト（ふだんは動かさない）
 $ cargo test -p tell-app -- --ignored keyring
 $ TELL_TEST_GITHUB_TOKEN=<PAT> cargo test -p tell-app -- --ignored real_github --nocapture
 ```
+
+macOS の開発のビルドでは、起動したときに Keychain へのアクセスの許可を求められることがある。PAT を
+置いた Keychain の項目は、置いたアプリの署名に結び付くため、ビルドし直して署名（開発のビルドでは
+ad-hoc の署名）が変わると、別のアプリとして扱われる。「常に許可」を選べば続けて使える。リリースの
+ビルドは同じ証明書で署名するので、更新しても求められない。
 
 ### macOS の .app を組み立てる
 
@@ -290,48 +218,6 @@ Apple Distribution の証明書と App Store 向けの Provisioning Profile で�
 
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。
-
-## Architecture
-
-tell is a desktop application built with Electron + React + TypeScript.
-
-### Directory Structure
-
-```
-tell/
-├── src/
-│   ├── main/           # Main process (Node.js environment)
-│   │   ├── database/   # Database related
-│   │   ├── models/     # Data models
-│   │   └── repositories/# Repository pattern implementation
-│   ├── preload/        # Preload scripts (IPC communication)
-│   └── renderer/       # Renderer process (React)
-│       ├── components/ # Common UI components
-│       ├── features/   # Feature-specific components
-│       ├── contexts/   # React Context
-│       ├── hooks/      # Custom hooks
-│       └── routes/     # Routing
-├── resources/          # Application resources
-├── docs/               # Documentation
-└── electron.vite.config.ts # Vite configuration
-```
-
-### Database
-
-- Using SQLite + Drizzle ORM
-- Schema definitions: `src/main/database/schemas/`
-- Migrations: `src/main/database/migrations/`
-
-```bash
-# Generate migrations
-$ npm run db:generate
-
-# Run migrations
-$ npm run db:migrate
-
-# Start Drizzle Studio (Database management UI)
-$ npm run db:studio
-```
 
 ## Pull Request Guidelines
 

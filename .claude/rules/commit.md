@@ -10,9 +10,11 @@
 
 ### Code Quality Checks
 
-- ALWAYS run `npm run fix` before committing
-- Fix any linter errors before proceeding with commit
-- Ensure the codebase passes all formatting and linting checks
+- ALWAYS run `npm run fix` before committing (formats the repository with Prettier and runs the
+  release script tests with vitest)
+- When Rust code (`crates/`, `ui/`) changed, also run `cargo fmt --all`,
+  `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+- Fix any formatting, clippy or test errors before proceeding with commit
 
 ### Message Content
 
@@ -25,8 +27,8 @@
 
 1. **Pre-commit checks**
 
-- Run `npm run fix` to ensure code quality
-- Verify no linting errors exist
+- Run `npm run fix` (and the cargo commands above when Rust code changed) to ensure code quality
+- Verify no formatting, clippy or test errors exist
 
 2. **Review changes**
 
