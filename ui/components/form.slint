@@ -132,7 +132,7 @@ export component TCheckBox {
     }
 }
 
-// ラジオ。選択肢を model で渡す（今の TRadioGroup と同じ形）。
+// ラジオ。選択肢を model で渡す（Electron 版の TRadioGroup と同じ形）。
 // 選んだ位置は持たず、selected で知らせる。使う側が current-index を変える（Rust の状態に合わせるため）。
 export component TRadioGroup {
     in property <[string]> model;
