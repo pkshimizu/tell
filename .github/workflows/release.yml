@@ -669,6 +669,14 @@ jobs:
           # Mac Installer Distribution の証明書は、キーチェーンでは "3rd Party Mac Developer Installer" の名前
           INSTALL_IDENTITY="$(sed -n -E 's/.*"((3rd Party Mac Developer Installer|Mac Installer Distribution): .*)"$/\1/p' "$IDENTITIES_FILE")"
           INSTALL_IDENTITY="${INSTALL_IDENTITY%%$'\n'*}"
+          if [ -z "$APP_IDENTITY" ] || [ -z "$INSTALL_IDENTITY" ]; then
+            # 取り込めていないのか、取り込めたが使えない（信頼されていないなど）のかを見分けられるよう、
+            # 使えないものも理由つきで出す。出るのは証明書の名前と状態だけ
+            echo "Identities in the keychain (including invalid ones):"
+            security find-identity "$KEYCHAIN" || true
+            echo "Certificates in the keychain:"
+            security find-certificate -a "$KEYCHAIN" | sed -n 's/^ *"labl"<blob>=//p' || true
+          fi
           if [ -z "$APP_IDENTITY" ]; then
             echo "::error::MAS_CSC_LINK has no Apple Distribution certificate."
             exit 1
