@@ -124,10 +124,17 @@ impl Lexer<'_> {
         }
     }
 
-    /// `\{` のあとの式を、対になる `}` まで読み飛ばす（式の中の文字列も読む）。
+    /// `\{` のあとの式を、対になる `}` まで読み飛ばす（式の中の文字列も読む）。式の中の `@tr()` は
+    /// 取り出せないので、訳の抜けを見逃さないように panic する。
     fn skip_interpolation(&mut self) {
         let mut depth = 1;
         while depth > 0 {
+            assert!(
+                !self.starts_with("@tr("),
+                "{}:{}: 差し込みの中の @tr() は、このテストがまだ読めません",
+                self.name,
+                self.line()
+            );
             match self.peek(0) {
                 Some('"') => {
                     self.string();
@@ -470,6 +477,17 @@ fn extract_reads_contexts_and_skips_comments_and_strings() {
             ("Card".to_owned(), "Say \"hi\"\n".to_owned()),
         ]
     );
+}
+
+#[test]
+#[should_panic(expected = "差し込みの中の @tr() は、このテストがまだ読めません")]
+fn extract_rejects_tr_inside_interpolation() {
+    let source = r#"
+        export component Card inherits Rectangle {
+            Text { text: "\{@tr("Foo")}: \{value}"; }
+        }
+    "#;
+    extract(source, "test.slint");
 }
 
 #[test]
