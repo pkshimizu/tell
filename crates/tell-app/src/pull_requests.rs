@@ -9,7 +9,8 @@
 //! - AI の機能が有効なら、取得できた PR の緊急度・優先度を AI に判定してもらう（#161。
 //!   [`PullRequestsView::start_assessment`]）。AI に渡す内容が前の判定のときと同じ PR は、保存した
 //!   判定を使い、AI を呼ばない。通信は別スレッドで、少しずつ（[`ASSESSMENT_CONCURRENCY`] 件ずつ）行い、
-//!   届いた判定から一覧に出す。失敗しても一覧はそのまま使え、警告のトーストで 1 回だけ知らせる
+//!   届いた判定から一覧に出す。失敗しても一覧はそのまま使え、警告のトーストで 1 回だけ知らせる。
+//!   PR の内容が原因の失敗（断られた・応答が切れたなど）は保存し、PR が変わるまで頼み直さない
 //! - 並べ替えの変更を共有の設定（[`SharedSettings`]）に保存し、設定の変更（アカウント・リポジトリ・
 //!   更新の間隔。設定の画面での変更を含む）を [`SharedSettings::subscribe`] で受けて一覧に反映する
 //! - トークンの更新は設定の画面と同じ処理（`settings_screen::fetch_account` で確かめ、
@@ -19,13 +20,12 @@
 //!   更新のダイアログで知らせる
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use tell_core::ai::{AiKeyError, AiProvider, AiSettings};
+use tell_core::ai::{AiProvider, AiSettings};
 use tell_core::github::query::RepositoryRef;
 use tell_core::github::{GitHubError, OtherError, PullRequestState, PullRequestUser, ReviewStatus};
 use tell_core::pull_request_list::view::{CheckIcon, ListRow, build_rows_with_assessments};
@@ -34,8 +34,8 @@ use tell_core::pull_request_list::{
     Timestamp, UpdateTimeColor,
 };
 use tell_core::pull_request_priority::{
-    Assessment, AssessmentError, AssessmentRuns, AssessmentTicket, Priority, StoredAssessment,
-    Urgency, assessment_provider, model, stops_remaining,
+    Assessment, AssessmentError, AssessmentQueue, AssessmentRuns, AssessmentTicket, Priority,
+    StoredAssessment, Urgency, assessment_provider, model,
 };
 use tell_core::settings::{Settings, SortKey, SortOrder};
 use tell_core::settings_screen::{SettingsNotice, normalize_token};
@@ -51,7 +51,9 @@ use crate::settings_screen::{
     FetchedAccount, apply_token_update, client_unavailable, fetch_account, show_notice,
 };
 use crate::shared_settings::SharedSettings;
-use crate::snapshot_store::{AssessmentPlan, AssessmentRecord, PendingAssessment, SnapshotWriter};
+use crate::snapshot_store::{
+    AssessmentFailureRecord, AssessmentPlan, AssessmentRecord, PendingAssessment, SnapshotWriter,
+};
 use crate::{
     AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PriorityKind, PullRequests,
     RelativeKind, RelativeTimeData, ReviewStatusKind, ReviewerData, UpdateColor, UserData,
@@ -69,8 +71,7 @@ struct AssessmentJob {
     ticket: AssessmentTicket,
     provider: AiProvider,
     key: Secret,
-    queue: VecDeque<(String, PendingAssessment)>,
-    first_error: Option<AssessmentError>,
+    queue: AssessmentQueue<(String, PendingAssessment)>,
 }
 
 /// トークンの更新のダイアログの状態。
@@ -405,13 +406,13 @@ impl PullRequestsView {
             return;
         };
         let mut stored = Vec::new();
-        let mut queue = VecDeque::new();
+        let mut queue = Vec::new();
         for plan in plans {
             if let Some(assessment) = plan.stored {
                 stored.push((plan.pull_request_id.clone(), assessment));
             }
             if let Some(pending) = plan.pending {
-                queue.push_back((plan.pull_request_id, pending));
+                queue.push((plan.pull_request_id, pending));
             }
         }
         tracing::info!(
@@ -425,8 +426,7 @@ impl PullRequestsView {
             ticket,
             provider,
             key,
-            queue,
-            first_error: None,
+            queue: AssessmentQueue::new(queue),
         });
     }
 
@@ -435,20 +435,12 @@ impl PullRequestsView {
         if !self.runs.borrow().is_current(job.ticket) {
             return;
         }
-        let assessor = match (&self.assessor, job.queue.is_empty()) {
-            (_, true) => None,
-            (Some(assessor), false) => Some(assessor.clone()),
-            (None, false) => {
-                job.queue.clear();
-                job.first_error
-                    .get_or_insert(AssessmentError::Api(AiKeyError::Network {
-                        detail: "the HTTP client is unavailable".to_owned(),
-                    }));
-                None
-            }
-        };
-        let Some(assessor) = assessor else {
-            let error = self.runs.borrow_mut().finish(job.ticket, job.first_error);
+        let chunk = job
+            .queue
+            .next_chunk(ASSESSMENT_CONCURRENCY, self.assessor.is_some());
+        let (Some(chunk), Some(assessor)) = (chunk, self.assessor.clone()) else {
+            let first_error = job.queue.into_first_error();
+            let error = self.runs.borrow_mut().finish(job.ticket, first_error);
             if let Some(error) = error {
                 self.notify(&SettingsNotice::AiAssessmentFailed {
                     provider: job.provider,
@@ -457,8 +449,6 @@ impl PullRequestsView {
             }
             return;
         };
-        let count = job.queue.len().min(ASSESSMENT_CONCURRENCY);
-        let chunk: Vec<_> = job.queue.drain(..count).collect();
         let today = chrono::Local::now().format("%Y/%m/%d").to_string();
         let (provider, key) = (job.provider, job.key.clone());
         self.background.run(
@@ -474,6 +464,7 @@ impl PullRequestsView {
     }
 
     /// 判定が届いた。保存して一覧に出し、残りを頼む。ほかの PR でも同じ結果になる失敗なら、残りを頼まない。
+    /// PR の内容が原因の失敗は、指紋と一緒に保存する（内容が変わるまで頼み直さない）。
     fn assessed(
         self: &Rc<Self>,
         mut job: AssessmentJob,
@@ -486,29 +477,30 @@ impl PullRequestsView {
             return;
         }
         let (now, _) = clock();
+        let received = job.queue.receive(results);
         let mut assessed = Vec::new();
-        for ((pull_request_id, pending), result) in results {
-            match result {
-                Ok(assessment) => {
-                    self.snapshots.save_assessment(AssessmentRecord {
-                        pull_request_id: pull_request_id.clone(),
-                        stored: StoredAssessment {
-                            fingerprint: pending.fingerprint,
-                            assessment: assessment.clone(),
-                        },
-                        provider: job.provider,
-                        model: model(job.provider).to_owned(),
-                        assessed_at: now,
-                    });
-                    assessed.push((pull_request_id, assessment));
-                }
-                Err(error) => {
-                    if stops_remaining(&error) {
-                        job.queue.clear();
-                    }
-                    job.first_error.get_or_insert(error);
-                }
-            }
+        for ((pull_request_id, pending), assessment) in received.assessed {
+            self.snapshots.save_assessment(AssessmentRecord {
+                pull_request_id: pull_request_id.clone(),
+                stored: StoredAssessment {
+                    fingerprint: pending.fingerprint,
+                    assessment: assessment.clone(),
+                },
+                provider: job.provider,
+                model: model(job.provider).to_owned(),
+                assessed_at: now,
+            });
+            assessed.push((pull_request_id, assessment));
+        }
+        for (pull_request_id, pending) in received.failed {
+            self.snapshots
+                .save_assessment_failure(AssessmentFailureRecord {
+                    pull_request_id,
+                    fingerprint: pending.fingerprint,
+                    provider: job.provider,
+                    model: model(job.provider).to_owned(),
+                    failed_at: now,
+                });
         }
         self.screen.borrow_mut().set_assessments(assessed);
         self.render();

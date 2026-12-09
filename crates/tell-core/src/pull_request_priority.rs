@@ -4,13 +4,15 @@
 //!   レビュアーの状態、保存した履歴（#160）から取り出した前回からの変化）の組み立て
 //! - 各社の API への問い合わせ（[`assessment_request`]）と、その応答の解釈（[`parse_assessment_response`]）
 //! - 判定し直すかの決め方（[`fingerprint`]・[`needs_assessment`]）: AI に渡す内容が前回の判定のときと
-//!   同じなら、保存した判定を使い、AI を呼び直さない
+//!   同じなら、保存した判定を使い、AI を呼び直さない。内容が原因で判定できなかった PR も、内容が
+//!   変わるまで頼み直さない（[`retry_of`]）
+//! - 1 回の実行で頼む残りの PR（[`AssessmentQueue`]）: 少しずつ頼み、届いた結果を振り分ける
 //! - 一覧の並べ替え（[`sort_by_assessment`]）: 緊急 → 優先度の順。同じなら元の順（画面の並べ替え）を保つ
 //! - 判定の実行の状態（[`AssessmentRuns`]）: 1 度に 1 つだけ走らせ、同じ失敗を続けて知らせない
 //!
 //! 通信・保存（SQLite）・API キーの読み出しは tell-app が行い、その結果をここに渡す。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -402,10 +404,17 @@ pub fn describe_change(change: &PullRequestChange) -> String {
 /// （[`PROMPT_VERSION`]）のどれかが変われば変わる。版をまたいでも同じ値になるよう、FNV-1a（64 bit）で
 /// 作る（標準の `Hash` は Rust の版で値が変わりうる）。
 ///
-/// 今日の日付は入れない（PR が変わっていなければ、日がたっても判定し直さない）。
+/// 今日の日付は入れない（PR が変わっていなければ、日がたっても判定し直さない）。前回からの変化
+/// （`recent_changes`）も入れない。変化は保存した履歴から毎回作り直すので、古い履歴を消すと PR が
+/// 変わっていなくても減る。変化はどれも今の PR の値（タイトル・Draft・レビュアー・CI など）にも
+/// 表れるので、入れなくても PR が変われば指紋は変わる。
 pub fn fingerprint(input: &AssessmentInput, language: &str) -> String {
+    let input = AssessmentInput {
+        recent_changes: Vec::new(),
+        ..input.clone()
+    };
     // 文字と数だけの構造体なので、JSON にするのは失敗しない
-    let json = serde_json::to_string(input).unwrap_or_default();
+    let json = serde_json::to_string(&input).unwrap_or_default();
     let text = format!("v{PROMPT_VERSION}\n{language}\n{json}");
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in text.as_bytes() {
@@ -416,8 +425,14 @@ pub fn fingerprint(input: &AssessmentInput, language: &str) -> String {
 }
 
 /// AI に判定してもらうか。保存した判定が無い、または AI に渡す内容が変わった（指紋が違う）とき。
-pub fn needs_assessment(stored: Option<&StoredAssessment>, fingerprint: &str) -> bool {
-    stored.is_none_or(|stored| stored.fingerprint != fingerprint)
+/// ただし、同じ内容（指紋 `failed`）で、内容が原因の失敗（[`Retry::WhenChanged`]）をしていれば頼まない
+/// （頼み直しても同じ結果になるため）。
+pub fn needs_assessment(
+    stored: Option<&StoredAssessment>,
+    failed: Option<&str>,
+    fingerprint: &str,
+) -> bool {
+    stored.is_none_or(|stored| stored.fingerprint != fingerprint) && failed != Some(fingerprint)
 }
 
 // ---- 問い合わせ ----
@@ -574,6 +589,113 @@ pub fn stops_remaining(error: &AssessmentError) -> bool {
         | AssessmentError::Refused
         | AssessmentError::Truncated
         | AssessmentError::InvalidResponse { .. } => false,
+    }
+}
+
+/// 判定できなかった PR を、いつ頼み直すか（[`retry_of`]）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Retry {
+    /// PR の内容によらない失敗（キーが無効・権限が無い・レート制限・提供元の障害・通信の失敗・
+    /// タイムアウト）。次の取得のときに頼み直す
+    NextFetch,
+    /// その PR の内容が原因の失敗（断られた・応答が切れた・読めない・400 などの HTTP の状態）。
+    /// 頼み直しても同じ結果になるので、PR が変わる（指紋が変わる）まで頼まない
+    WhenChanged,
+}
+
+/// `error` で判定できなかった PR を、いつ頼み直すか。
+pub fn retry_of(error: &AssessmentError) -> Retry {
+    match error {
+        AssessmentError::Api(
+            AiKeyError::InvalidKey
+            | AiKeyError::PermissionDenied
+            | AiKeyError::RateLimited
+            | AiKeyError::Server { .. }
+            | AiKeyError::Network { .. }
+            // Request Timeout は一時的な失敗
+            | AiKeyError::Http { status: 408 },
+        ) => Retry::NextFetch,
+        AssessmentError::Api(AiKeyError::Http { .. })
+        | AssessmentError::Refused
+        | AssessmentError::Truncated
+        | AssessmentError::InvalidResponse { .. } => Retry::WhenChanged,
+    }
+}
+
+/// 1 回の判定の実行で、AI に頼む残りの PR（`T` は PR ごとの頼む内容）と、その実行で最初に起きた失敗。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssessmentQueue<T> {
+    remaining: VecDeque<T>,
+    first_error: Option<AssessmentError>,
+}
+
+/// 届いた判定の結果を振り分けたもの（[`AssessmentQueue::receive`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReceivedAssessments<T> {
+    /// 判定できた PR。保存して一覧に出す
+    pub assessed: Vec<(T, Assessment)>,
+    /// 内容が原因で判定できなかった PR（[`Retry::WhenChanged`]）。失敗したことを指紋と一緒に保存し、
+    /// 内容が変わるまで頼まない
+    pub failed: Vec<T>,
+}
+
+impl<T> AssessmentQueue<T> {
+    pub fn new(items: impl IntoIterator<Item = T>) -> Self {
+        Self {
+            remaining: items.into_iter().collect(),
+            first_error: None,
+        }
+    }
+
+    /// 次に頼む分（最大 `count` 件）を取り出す。残りが無ければ `None`（実行を終える）。
+    /// クライアントが無い（`client_available` が `false`）ときは、残りを捨てて通信の失敗にし、`None`。
+    pub fn next_chunk(&mut self, count: usize, client_available: bool) -> Option<Vec<T>> {
+        if self.remaining.is_empty() {
+            return None;
+        }
+        if !client_available {
+            self.remaining.clear();
+            self.first_error
+                .get_or_insert(AssessmentError::Api(AiKeyError::Network {
+                    detail: "the HTTP client is unavailable".to_owned(),
+                }));
+            return None;
+        }
+        let count = self.remaining.len().min(count.max(1));
+        Some(self.remaining.drain(..count).collect())
+    }
+
+    /// 届いた結果を振り分ける。ほかの PR でも同じ結果になる失敗（[`stops_remaining`]）なら、残りを
+    /// 捨てる。最初の失敗は覚えておく（実行を終えるときに知らせる）。
+    pub fn receive(
+        &mut self,
+        results: impl IntoIterator<Item = (T, Result<Assessment, AssessmentError>)>,
+    ) -> ReceivedAssessments<T> {
+        let mut received = ReceivedAssessments {
+            assessed: Vec::new(),
+            failed: Vec::new(),
+        };
+        for (item, result) in results {
+            match result {
+                Ok(assessment) => received.assessed.push((item, assessment)),
+                Err(error) => {
+                    if stops_remaining(&error) {
+                        self.remaining.clear();
+                    }
+                    match retry_of(&error) {
+                        Retry::WhenChanged => received.failed.push(item),
+                        Retry::NextFetch => {}
+                    }
+                    self.first_error.get_or_insert(error);
+                }
+            }
+        }
+        received
+    }
+
+    /// 実行を終える。その実行で最初に起きた失敗を返す。
+    pub fn into_first_error(self) -> Option<AssessmentError> {
+        self.first_error
     }
 }
 
@@ -1120,14 +1242,57 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_ignores_the_recent_changes() {
+        // 古い履歴を消して変化が減っても、PR が変わっていなければ指紋は変わらない
+        let first = pr("1");
+        let mut second = first.clone();
+        second.title = "Better title".to_owned();
+        let mut third = second.clone();
+        third.is_draft = true;
+        let full = [
+            (first, 0),
+            (second.clone(), 60_000),
+            (third.clone(), 120_000),
+        ];
+        let pruned = [(second, 60_000), (third.clone(), 120_000)];
+        let before = assessment_input(&third, &full);
+        let after = assessment_input(&third, &pruned);
+        assert_ne!(before.recent_changes, after.recent_changes);
+        assert_eq!(
+            fingerprint(&before, "English"),
+            fingerprint(&after, "English")
+        );
+        assert_eq!(
+            fingerprint(&before, "English"),
+            fingerprint(&assessment_input(&third, &[]), "English")
+        );
+    }
+
+    #[test]
     fn needs_assessment_when_missing_or_changed() {
         let stored = StoredAssessment {
             fingerprint: "abc".to_owned(),
             assessment: assessment(Urgency::Normal, Priority::Low),
         };
-        assert!(needs_assessment(None, "abc"));
-        assert!(!needs_assessment(Some(&stored), "abc"));
-        assert!(needs_assessment(Some(&stored), "def"));
+        assert!(needs_assessment(None, None, "abc"));
+        assert!(!needs_assessment(Some(&stored), None, "abc"));
+        assert!(needs_assessment(Some(&stored), None, "def"));
+    }
+
+    #[test]
+    fn pull_requests_failed_by_their_content_wait_until_they_change() {
+        let stored = StoredAssessment {
+            fingerprint: "abc".to_owned(),
+            assessment: assessment(Urgency::Normal, Priority::Low),
+        };
+        // 同じ内容で失敗していれば頼まない（前の判定があっても無くても）
+        assert!(!needs_assessment(None, Some("def"), "def"));
+        assert!(!needs_assessment(Some(&stored), Some("def"), "def"));
+        // 内容が変われば頼み直す
+        assert!(needs_assessment(None, Some("def"), "ghi"));
+        assert!(needs_assessment(Some(&stored), Some("def"), "ghi"));
+        // 失敗のあとに、前の判定の内容に戻ったら頼まない
+        assert!(!needs_assessment(Some(&stored), Some("def"), "abc"));
     }
 
     // --- 問い合わせ ---
@@ -1395,6 +1560,116 @@ mod tests {
             },
         ] {
             assert!(!stops_remaining(&error), "{error:?}");
+        }
+    }
+
+    fn transient_errors() -> Vec<AssessmentError> {
+        [
+            AiKeyError::InvalidKey,
+            AiKeyError::PermissionDenied,
+            AiKeyError::RateLimited,
+            AiKeyError::Server { status: 500 },
+            AiKeyError::Server { status: 529 },
+            AiKeyError::Network {
+                detail: "offline".to_owned(),
+            },
+            AiKeyError::Http { status: 408 },
+        ]
+        .into_iter()
+        .map(AssessmentError::Api)
+        .collect()
+    }
+
+    fn content_errors() -> Vec<AssessmentError> {
+        vec![
+            AssessmentError::Api(AiKeyError::Http { status: 400 }),
+            AssessmentError::Api(AiKeyError::Http { status: 413 }),
+            AssessmentError::Refused,
+            AssessmentError::Truncated,
+            AssessmentError::InvalidResponse {
+                detail: "not json".to_owned(),
+            },
+        ]
+    }
+
+    #[test]
+    fn only_failures_caused_by_the_content_wait_until_it_changes() {
+        for error in transient_errors() {
+            assert_eq!(retry_of(&error), Retry::NextFetch, "{error:?}");
+        }
+        for error in content_errors() {
+            assert_eq!(retry_of(&error), Retry::WhenChanged, "{error:?}");
+        }
+    }
+
+    // --- 1 回の実行で頼む残り ---
+
+    #[test]
+    fn queue_hands_out_chunks_until_empty() {
+        let mut queue = AssessmentQueue::new(["a", "b", "c", "d"]);
+        assert_eq!(queue.next_chunk(3, true), Some(vec!["a", "b", "c"]));
+        assert_eq!(queue.next_chunk(3, true), Some(vec!["d"]));
+        assert_eq!(queue.next_chunk(3, true), None);
+        assert_eq!(queue.into_first_error(), None);
+        // 頼むものが無ければ、クライアントが無くても失敗にしない
+        let mut empty = AssessmentQueue::<&str>::new([]);
+        assert_eq!(empty.next_chunk(3, false), None);
+        assert_eq!(empty.into_first_error(), None);
+    }
+
+    #[test]
+    fn queue_without_a_client_fails_without_asking() {
+        let mut queue = AssessmentQueue::new(["a", "b"]);
+        assert_eq!(queue.next_chunk(3, false), None);
+        assert_eq!(queue.next_chunk(3, true), None);
+        assert!(matches!(
+            queue.into_first_error(),
+            Some(AssessmentError::Api(AiKeyError::Network { .. }))
+        ));
+    }
+
+    #[test]
+    fn queue_sorts_the_results() {
+        let mut queue = AssessmentQueue::new(["a", "b", "c", "d", "e"]);
+        let chunk = queue.next_chunk(3, true).unwrap();
+        let results = chunk.into_iter().zip([
+            Ok(urgent_high()),
+            Err(AssessmentError::Truncated),
+            Err(AssessmentError::Api(AiKeyError::Http { status: 408 })),
+        ]);
+        let received = queue.receive(results);
+        assert_eq!(received.assessed, [("a", urgent_high())]);
+        // 内容が原因の失敗だけを覚える（一時的な失敗は次の取得で頼み直す）
+        assert_eq!(received.failed, ["b"]);
+        // 1 件だけの失敗では残りを続ける
+        assert_eq!(queue.next_chunk(3, true), Some(vec!["d", "e"]));
+        // 最初の失敗を知らせる
+        assert_eq!(queue.into_first_error(), Some(AssessmentError::Truncated));
+    }
+
+    #[test]
+    fn queue_stops_on_errors_shared_by_every_pull_request() {
+        for error in transient_errors() {
+            let mut queue = AssessmentQueue::new(["a", "b", "c", "d"]);
+            let chunk = queue.next_chunk(2, true).unwrap();
+            let received = queue.receive(
+                chunk
+                    .into_iter()
+                    .zip([Ok(urgent_high()), Err(error.clone())]),
+            );
+            assert_eq!(received.assessed, [("a", urgent_high())]);
+            // 一時的な失敗は覚えない（次の取得で頼み直す）
+            assert!(received.failed.is_empty(), "{error:?}");
+            let stopped = stops_remaining(&error);
+            assert_eq!(queue.next_chunk(2, true).is_none(), stopped, "{error:?}");
+            assert_eq!(queue.into_first_error(), Some(error));
+        }
+        for error in content_errors() {
+            let mut queue = AssessmentQueue::new(["a", "b"]);
+            let chunk = queue.next_chunk(1, true).unwrap();
+            let received = queue.receive(chunk.into_iter().zip([Err(error.clone())]));
+            assert_eq!(received.failed, ["a"], "{error:?}");
+            assert_eq!(queue.next_chunk(1, true), Some(vec!["b"]), "{error:?}");
         }
     }
 

@@ -81,6 +81,9 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
   `pull_requests.sqlite3.broken-{日時}` に移して作り直す（移したことをログに 1 回出す）。新しい版の
   アプリが書いたもの（スキーマの版が先に進んでいる）は移さず、そのアプリでは履歴を保存しない
   （`crates/tell-core/src/snapshot_file.rs`）
+- PR の内容が原因で AI が判定できなかった PR（断られた・応答が切れたなど）は、同じファイルの
+  `pull_request_assessment_failures` に AI に渡した内容の指紋と一緒に保存し、PR が変わるまで頼み直さない
+  （履歴と一緒に消す）
 - 初めての起動で、Electron 版の `config.json`（設定フォルダの `tell/`）を取り込む。取り込んだことは
   `settings.json` の `electron_import` に記録する。消すと、次の起動でもう一度取り込む
   （`crates/tell-app/src/migration.rs`）。Mac App Store 版（`mas` のフィーチャー）は App Sandbox の外を

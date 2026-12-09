@@ -12,7 +12,9 @@
 //! - AI の判定（#161）も同じファイルに保存する（版 2 の `pull_request_assessments`。PR ごとに最新の
 //!   1 つ）。判定のときに AI に渡した内容の指紋（`tell_core::pull_request_priority::fingerprint`）を
 //!   一緒に持ち、内容が変わっていなければ AI を呼び直さない（[`SnapshotStore::plan_assessments`]）。
-//!   スナップショットが無くなった（期間を過ぎて消した）PR の判定も、古い履歴と一緒に消す
+//!   PR の内容が原因で判定できなかった PR も、版 3 の `pull_request_assessment_failures` に指紋と一緒に
+//!   持ち、内容が変わるまで頼み直さない。スナップショットが無くなった（期間を過ぎて消した）PR の判定と
+//!   失敗も、古い履歴と一緒に消す
 //! - ファイルが SQLite でない・壊れているときは、元のファイルを `pull_requests.sqlite3.broken-{日時}`
 //!   に移して作り直す。新しい版のアプリが書いたもの（スキーマの版が先に進んでいる）は移さず、この
 //!   アプリでは保存をやめる（扱いは `tell_core::snapshot_file`）
@@ -83,6 +85,17 @@ fn migrations() -> Migrations<'static> {
                 priority TEXT NOT NULL,
                 reason TEXT NOT NULL,
                 assessed_at INTEGER NOT NULL
+            );",
+        ),
+        M::up(
+            // 版 3（#161）。PR の内容が原因で判定できなかった PR と、そのときに AI に渡した内容の指紋
+            // （内容が変わるまで頼み直さない）
+            "CREATE TABLE pull_request_assessment_failures (
+                pull_request_id TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                model TEXT NOT NULL,
+                failed_at INTEGER NOT NULL
             );",
         ),
     ])
@@ -328,6 +341,48 @@ impl SnapshotStore {
                 record.assessed_at,
             ],
         )?;
+        // 判定できたので、前の失敗は忘れる
+        self.connection.execute(
+            "DELETE FROM pull_request_assessment_failures WHERE pull_request_id = ?1",
+            params![record.pull_request_id],
+        )?;
+        Ok(())
+    }
+
+    /// `pull_request_id` の PR が、内容が原因で判定できなかったときの指紋（無ければ `None`）。
+    pub fn failed_fingerprint(
+        &self,
+        pull_request_id: &str,
+    ) -> Result<Option<String>, SnapshotStoreError> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT fingerprint FROM pull_request_assessment_failures
+                 WHERE pull_request_id = ?1",
+                params![pull_request_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?)
+    }
+
+    /// PR の内容が原因で判定できなかったことを保存する（同じ PR の前の失敗は置き換える）。前の判定は
+    /// 残す（新しい判定が届くまで出しておく）。
+    pub fn save_assessment_failure(
+        &self,
+        record: &AssessmentFailureRecord,
+    ) -> Result<(), SnapshotStoreError> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO pull_request_assessment_failures (
+                pull_request_id, fingerprint, provider, model, failed_at
+            ) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                record.pull_request_id,
+                record.fingerprint,
+                record.provider.name(),
+                record.model,
+                record.failed_at,
+            ],
+        )?;
         Ok(())
     }
 
@@ -354,7 +409,8 @@ impl SnapshotStore {
             let input = assessment_input(pull_request, &history);
             let fingerprint = fingerprint(&input, language);
             let stored = self.assessment(&pull_request.id)?;
-            let pending = needs_assessment(stored.as_ref(), &fingerprint)
+            let failed = self.failed_fingerprint(&pull_request.id)?;
+            let pending = needs_assessment(stored.as_ref(), failed.as_deref(), &fingerprint)
                 .then_some(PendingAssessment { input, fingerprint });
             plans.push(AssessmentPlan {
                 pull_request_id: pull_request.id.clone(),
@@ -392,6 +448,18 @@ pub struct AssessmentRecord {
     pub model: String,
     /// 判定した日時（UNIX 時間のミリ秒）
     pub assessed_at: Timestamp,
+}
+
+/// 保存する、PR の内容が原因で判定できなかったこと。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssessmentFailureRecord {
+    pub pull_request_id: String,
+    /// 判定を頼んだときに AI に渡した内容の指紋
+    pub fingerprint: String,
+    pub provider: AiProvider,
+    pub model: String,
+    /// 失敗した日時（UNIX 時間のミリ秒）
+    pub failed_at: Timestamp,
 }
 
 /// `path` を開く。SQLite のファイルでない・壊れているときは、元のファイルを
@@ -528,9 +596,15 @@ fn prune(connection: &Connection, now: Timestamp) -> Result<usize, rusqlite::Err
         )",
         params![limit],
     )?;
-    // スナップショットの無くなった PR の判定も消す（数には入れない）
+    // スナップショットの無くなった PR の判定と失敗も消す（数には入れない）
     connection.execute(
         "DELETE FROM pull_request_assessments WHERE pull_request_id NOT IN (
+            SELECT DISTINCT pull_request_id FROM pull_request_snapshots
+        )",
+        [],
+    )?;
+    connection.execute(
+        "DELETE FROM pull_request_assessment_failures WHERE pull_request_id NOT IN (
             SELECT DISTINCT pull_request_id FROM pull_request_snapshots
         )",
         [],
@@ -557,6 +631,8 @@ enum Job {
     },
     /// AI の判定を保存する（#161）
     SaveAssessment(AssessmentRecord),
+    /// PR の内容が原因で判定できなかったことを保存する（#161）
+    SaveAssessmentFailure(AssessmentFailureRecord),
 }
 
 /// スナップショットを専用のスレッドで書き込む口。複製して持てる。
@@ -613,6 +689,11 @@ impl SnapshotWriter {
     /// AI の判定の保存を頼む（待たない）。
     pub fn save_assessment(&self, record: AssessmentRecord) {
         self.send(Job::SaveAssessment(record));
+    }
+
+    /// PR の内容が原因で判定できなかったことの保存を頼む（待たない）。
+    pub fn save_assessment_failure(&self, record: AssessmentFailureRecord) {
+        self.send(Job::SaveAssessmentFailure(record));
     }
 
     fn send(&self, job: Job) {
@@ -676,6 +757,7 @@ fn run_writer(path: &Path, receiver: &mpsc::Receiver<Job>) {
                     let _ = reply.send(plans);
                 }),
             Job::SaveAssessment(record) => opened.save_assessment(&record),
+            Job::SaveAssessmentFailure(record) => opened.save_assessment_failure(&record),
         };
         if let Err(error) = result {
             tracing::error!("Failed to use the snapshot store: {error}");
@@ -980,7 +1062,7 @@ mod tests {
             .connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         migrations().validate().unwrap();
     }
 
@@ -1407,6 +1489,99 @@ mod tests {
             .unwrap();
         assert_eq!(store.assessment("old").unwrap(), None);
         assert!(store.assessment("kept").unwrap().is_some());
+    }
+
+    fn failure(id: &str, fingerprint: &str) -> AssessmentFailureRecord {
+        AssessmentFailureRecord {
+            pull_request_id: id.to_owned(),
+            fingerprint: fingerprint.to_owned(),
+            provider: AiProvider::Anthropic,
+            model: "claude-opus-5-5".to_owned(),
+            failed_at: NOW,
+        }
+    }
+
+    #[test]
+    fn pull_requests_failed_by_their_content_are_not_asked_again_until_they_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open(&dir);
+        let pull_requests = [pull_request("a", 1), pull_request("b", 2)];
+        store.save(&pull_requests, NOW).unwrap();
+        let plans = store.plan_assessments(&pull_requests, LANGUAGE).unwrap();
+        let fingerprint_of =
+            |plan: &AssessmentPlan| plan.pending.as_ref().unwrap().fingerprint.clone();
+        // a は内容が原因で失敗した。b は一時的な失敗（何も保存しない）
+        store
+            .save_assessment_failure(&failure("a", &fingerprint_of(&plans[0])))
+            .unwrap();
+
+        // 変わっていなければ a は頼まない（判定も無い）。b は頼み直す
+        store.save(&pull_requests, NOW + 60_000).unwrap();
+        let plans = store.plan_assessments(&pull_requests, LANGUAGE).unwrap();
+        assert_eq!(plans[0].pending, None);
+        assert_eq!(plans[0].stored, None);
+        assert!(plans[1].pending.is_some());
+
+        // a が変わったら頼み直す
+        let mut changed = pull_request("a", 1);
+        changed.title = "Fix the release blocker".to_owned();
+        let current = [changed, pull_request("b", 2)];
+        store.save(&current, NOW + 120_000).unwrap();
+        let plans = store.plan_assessments(&current, LANGUAGE).unwrap();
+        let pending = plans[0].pending.as_ref().unwrap();
+
+        // 判定できたら失敗を忘れる
+        store
+            .save_assessment(&record("a", &pending.fingerprint, Priority::High))
+            .unwrap();
+        assert_eq!(store.failed_fingerprint("a").unwrap(), None);
+    }
+
+    #[test]
+    fn failures_are_pruned_with_their_snapshots() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open(&dir);
+        store
+            .save(&[pull_request("old", 1), pull_request("kept", 2)], NOW)
+            .unwrap();
+        store.save_assessment_failure(&failure("old", "f")).unwrap();
+        store
+            .save_assessment_failure(&failure("kept", "f"))
+            .unwrap();
+        store
+            .save(&[pull_request("kept", 2)], NOW + RETENTION_DAYS * DAY + 1)
+            .unwrap();
+        assert_eq!(store.failed_fingerprint("old").unwrap(), None);
+        assert_eq!(
+            store.failed_fingerprint("kept").unwrap().as_deref(),
+            Some("f")
+        );
+    }
+
+    #[test]
+    fn pruning_the_history_does_not_ask_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open(&dir);
+        store.save(&[pull_request("a", 1)], NOW).unwrap();
+        let mut changed = pull_request("a", 1);
+        changed.title = "Fix the release blocker".to_owned();
+        let current = [changed];
+        store.save(&current, NOW + DAY).unwrap();
+        let plans = store.plan_assessments(&current, LANGUAGE).unwrap();
+        let before = plans[0].pending.clone().unwrap();
+        assert_eq!(before.input.recent_changes.len(), 1);
+        store
+            .save_assessment(&record("a", &before.fingerprint, Priority::High))
+            .unwrap();
+
+        // 最初のスナップショットが期間を過ぎて消え、前回からの変化が無くなっても頼み直さない
+        store
+            .save(&current, NOW + RETENTION_DAYS * DAY + 1)
+            .unwrap();
+        assert_eq!(store.history("a").unwrap().len(), 1);
+        let plans = store.plan_assessments(&current, LANGUAGE).unwrap();
+        assert_eq!(plans[0].pending, None);
+        assert!(plans[0].stored.is_some());
     }
 
     #[test]
