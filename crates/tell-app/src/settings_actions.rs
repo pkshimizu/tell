@@ -11,7 +11,8 @@ use tell_core::settings_screen::SettingsNotice;
 use crate::credentials::{CredentialError, CredentialStore, GITHUB_SERVICE, Secret};
 use crate::shared_settings::{SaveOutcome, SharedSettings};
 
-fn credential_failed(error: &CredentialError) -> SettingsNotice {
+/// 資格情報の保存場所を使えなかったことを、ログに残して知らせにする。
+pub fn credential_failed(error: &CredentialError) -> SettingsNotice {
     tracing::error!("{error}");
     SettingsNotice::CredentialFailed {
         detail: error.detail.clone(),

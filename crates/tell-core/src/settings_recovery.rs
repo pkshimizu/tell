@@ -9,6 +9,7 @@
 //! - アカウント: `id` か `login` が無いものは取り出さない。`html_url` が無ければ `login` から作る。
 //!   同じ `id` か同じ `login` が続いたら、最初のものだけを取り出す
 //! - オーナー・リポジトリ: `login` / `name` が無いものは取り出さない。`html_url` が無ければ作る
+//! - AI の有効 / 無効（`ai.anthropic`・`ai.openai`）: 読めない提供元だけを既定の値（無効）にする
 //! - Electron 版の取り込みの記録: 項目があれば、形が崩れていても取り込み済みとして残す（取り込みを
 //!   繰り返さないため）
 //!
@@ -21,6 +22,7 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+use crate::ai::{AiProviderSettings, AiSettings};
 use crate::settings::{
     Account, ElectronImport, Owner, PullRequestSettings, Repository, Settings, SortKey, SortOrder,
 };
@@ -67,6 +69,7 @@ pub fn recover_settings(json: &str) -> Result<RecoveredSettings, RecoverError> {
         },
         theme: recovery.field(root, "theme", "theme"),
         pull_requests: recovery.pull_requests(root),
+        ai: recovery.ai(root),
         window: recovery.optional::<WindowState>(root, "window", "window"),
         electron_import: electron_import(root),
     };
@@ -114,6 +117,16 @@ impl Recovery {
             Some(value) => serde_json::from_value(value.clone())
                 .map_err(|error| self.issue(path, error))
                 .ok(),
+        }
+    }
+
+    fn ai(&mut self, root: &Map<String, Value>) -> AiSettings {
+        let Some(source) = self.object(root, "ai", "ai") else {
+            return AiSettings::default();
+        };
+        AiSettings {
+            anthropic: self.field::<AiProviderSettings>(source, "anthropic", "ai.anthropic"),
+            openai: self.field::<AiProviderSettings>(source, "openai", "ai.openai"),
         }
     }
 
@@ -327,6 +340,7 @@ mod tests {
       "theme": "purple",
       "pull_requests": { "sort_by": "author", "sort_order": "sideways", "reload_interval": 7 },
       "window": { "width": "wide" },
+      "ai": { "anthropic": { "enabled": true }, "openai": { "enabled": "yes" } },
       "electron_import": { "imported_at": "2026-12-02T00:00:00.000Z" },
       "future_item": { "anything": true }
     }"#;
@@ -387,6 +401,9 @@ mod tests {
         assert_eq!(settings.pull_requests.sort_order, SortOrder::Desc);
         assert_eq!(settings.pull_requests.reload_interval, ReloadInterval::Five);
         assert_eq!(settings.window, None);
+        // 読める提供元は残し、読めない提供元だけを無効にする
+        assert!(settings.ai.anthropic.enabled);
+        assert!(!settings.ai.openai.enabled);
         assert_eq!(
             settings.electron_import,
             Some(ElectronImport {
@@ -403,13 +420,14 @@ mod tests {
             "pull_requests.sort_order:",
             "pull_requests.reload_interval:",
             "window:",
+            "ai.openai:",
         ] {
             assert!(
                 issues.iter().any(|issue| issue.starts_with(path)),
                 "{path} {issues:?}"
             );
         }
-        assert_eq!(issues.len(), 4, "{issues:?}");
+        assert_eq!(issues.len(), 5, "{issues:?}");
     }
 
     #[test]
@@ -446,6 +464,7 @@ mod tests {
         settings.theme = ThemeMode::Dark;
         settings.pull_requests.reload_interval = ReloadInterval::Fifteen;
         settings.window = Some(WindowState::default());
+        settings.ai.openai.enabled = true;
         let json = serde_json::to_string(&settings).unwrap();
         let recovered = recover_settings(&json).unwrap();
         assert_eq!(recovered.settings, settings);
@@ -511,11 +530,11 @@ mod tests {
     #[test]
     fn uses_defaults_for_items_of_the_wrong_type() {
         let recovered = recover_settings(
-            r#"{"github": [], "theme": 1, "pull_requests": "fast", "window": 3, "electron_import": null}"#,
+            r#"{"github": [], "theme": 1, "pull_requests": "fast", "window": 3, "ai": true, "electron_import": null}"#,
         )
         .unwrap();
         assert_eq!(recovered.settings, Settings::default());
-        assert_eq!(recovered.issues.len(), 4, "{:?}", recovered.issues);
+        assert_eq!(recovered.issues.len(), 5, "{:?}", recovered.issues);
 
         let recovered =
             recover_settings(r#"{"github": {"accounts": {"id": "a", "login": "alice"}}}"#).unwrap();

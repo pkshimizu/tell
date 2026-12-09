@@ -2,8 +2,8 @@
 //!
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
 //! 別スレッドの処理と画面のつなぎ込み。その上に、PR の一覧（#218、pull_requests.rs）と設定の画面
-//! （#220）、アプリ内アップデートと Debug Store ビューア（#219、updater.rs・debug_store.rs）を
-//! 足している。
+//! （#220）、アプリ内アップデートと Debug Store ビューア（#219、updater.rs・debug_store.rs）、
+//! 設定の画面の AI の API キー（#159、ai_settings.rs）を足している。
 //!
 //! 設定（`settings.json`）は起動のときに読み込み、[`SharedSettings`] にまとめて持つ。設定を変える
 //! 画面は、どれもそこを通して保存する。
@@ -17,6 +17,8 @@ compile_error!(
     "The mas feature must not include Velopack. Build with `--no-default-features --features mas`."
 );
 
+mod ai_client;
+mod ai_settings;
 mod app_dirs;
 mod avatar;
 mod background;
@@ -156,6 +158,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         runtime.handle(),
         // 設定の画面で PAT を更新したら、PR の一覧をすぐに取り直す
         pull_requests::refetch_after_token_update,
+    );
+    let _ai_settings = ai_settings::install(
+        &ui,
+        Rc::clone(&shared_settings),
+        Arc::new(KeyringStore),
+        runtime.handle(),
     );
     // 取得した PR のスナップショット（#160）。設定フォルダの SQLite に、専用のスレッドで書き込む
     let snapshots = SnapshotWriter::start(

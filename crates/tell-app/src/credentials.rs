@@ -8,8 +8,21 @@
 
 use std::fmt;
 
+use tell_core::ai::AiProvider;
+
 /// GitHub の PAT を置く service。
 pub const GITHUB_SERVICE: &str = "net.noncore.tell.github";
+
+/// AI の API キー（#159）を置く account。service は提供元ごとに分ける（[`ai_service`]）。
+pub const AI_ACCOUNT: &str = "api-key";
+
+/// AI の API キーを置く service。
+pub const fn ai_service(provider: AiProvider) -> &'static str {
+    match provider {
+        AiProvider::Anthropic => "net.noncore.tell.ai.anthropic",
+        AiProvider::OpenAi => "net.noncore.tell.ai.openai",
+    }
+}
 
 /// 伏せておく値（PAT・API キー）。`Debug` では中身を出さない。
 #[derive(Clone, PartialEq, Eq)]
@@ -213,6 +226,16 @@ mod tests {
         assert!(store.set("s", "bad", &Secret::new("x")).is_err());
         assert!(store.set("s", "good", &Secret::new("x")).is_ok());
         assert_eq!(store.keys(), [("s".to_owned(), "good".to_owned())]);
+    }
+
+    #[test]
+    fn ai_keys_have_their_own_services() {
+        assert_eq!(
+            ai_service(AiProvider::Anthropic),
+            "net.noncore.tell.ai.anthropic"
+        );
+        assert_eq!(ai_service(AiProvider::OpenAi), "net.noncore.tell.ai.openai");
+        assert_ne!(ai_service(AiProvider::Anthropic), GITHUB_SERVICE);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-// 入力の部品: 入力欄、セレクト、チェックボックス、ラジオ。
-import { CheckBox, ComboBox, LineEdit } from "std-widgets.slint";
+// 入力の部品: 入力欄、セレクト、チェックボックス、スイッチ、ラジオ。
+import { CheckBox, ComboBox, LineEdit, Switch } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { EditCommand, EditAction } from "actions.slint";
 import { TText, TextTone, TextVariant } from "text.slint";
@@ -127,6 +127,34 @@ export component TCheckBox {
             checked <=> root.checked;
             toggled => {
                 root.toggled(self.checked);
+            }
+        }
+    }
+}
+
+// スイッチ（有効 / 無効の切り替え）。
+// 状態は持たず、toggled で知らせる。使う側が checked を変える（Rust の状態に合わせるため）。
+export component TSwitch {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(checked: bool);
+
+    // Switch は押されると自分の checked を書き換える。押したあとも checked に合わせ直す
+    property <bool> shown: root.checked;
+    changed checked => {
+        root.shown = root.checked;
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        Switch {
+            text: root.text;
+            enabled: root.enabled;
+            checked <=> root.shown;
+            toggled => {
+                root.toggled(self.checked);
+                root.shown = root.checked;
             }
         }
     }

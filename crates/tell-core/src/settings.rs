@@ -14,6 +14,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ai::AiSettings;
 use crate::window_state::WindowState;
 
 /// `settings.json` の中身。
@@ -23,6 +24,8 @@ pub struct Settings {
     pub github: GithubSettings,
     pub theme: ThemeMode,
     pub pull_requests: PullRequestSettings,
+    /// AI の API の有効 / 無効（#159）。API キーは資格情報の保存場所に置き、ここには入れない
+    pub ai: AiSettings,
     /// メインウィンドウの位置とサイズ。まだ保存していなければ無い
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<WindowState>,

@@ -1,0 +1,130 @@
+// 設定の画面の AI（#159）。Anthropic と OpenAI の API キーの保存・削除と、有効 / 無効の切り替え。
+// キーそのものは画面に戻さない（保存されているかだけを出す）。
+import { TScrollView, TCard } from "../../components/surface.slint";
+import { TText, TextVariant, TextTone } from "../../components/text.slint";
+import { TTextField, TSwitch } from "../../components/form.slint";
+import { TButton, ButtonVariant } from "../../components/button.slint";
+import { TSpinner } from "../../components/feedback.slint";
+import { AiSettingsState, AiProviderKind, AiProviderView } from "settings-state.slint";
+
+// 提供元 1 つ分のカード。
+component AiProviderCard inherits TCard {
+    in property <AiProviderKind> provider;
+    in property <string> title;
+    in property <string> placeholder;
+    in property <AiProviderView> view;
+
+    property <string> key;
+    property <int> saved-serial: root.view.saved-serial;
+    changed saved-serial => {
+        root.key = "";
+    }
+
+    function save() {
+        AiSettingsState.save-key(root.provider, root.key);
+    }
+
+    content-spacing: 16px;
+
+    HorizontalLayout {
+        spacing: 16px;
+        TText {
+            horizontal-stretch: 1;
+            text: root.title;
+            variant: TextVariant.subtitle;
+        }
+
+        // キーが無ければ使わないので、切り替えられない
+        TSwitch {
+            text: @tr("Enabled");
+            checked: root.view.enabled && root.view.has-key;
+            enabled: root.view.has-key;
+            toggled(checked) => {
+                AiSettingsState.set-enabled(root.provider, checked);
+            }
+        }
+    }
+
+    TText {
+        text: root.view.has-key ? @tr("API key: saved") : @tr("API key: not set");
+        tone: root.view.has-key ? TextTone.success : TextTone.secondary;
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+        TTextField {
+            horizontal-stretch: 1;
+            label: root.view.has-key ? @tr("New API Key") : @tr("API Key");
+            placeholder: root.placeholder;
+            password: true;
+            enabled: !root.view.verifying;
+            text <=> root.key;
+            error: root.view.key-missing;
+            helper-text: root.view.key-missing ? @tr("API key is a required field") : "";
+            edited => {
+                AiSettingsState.key-edited(root.provider);
+            }
+            accepted => {
+                root.save();
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                TButton {
+                    text: @tr("Save");
+                    variant: ButtonVariant.primary;
+                    enabled: !root.view.verifying;
+                    clicked => {
+                        root.save();
+                    }
+                }
+
+                if root.view.has-key: TButton {
+                    text: @tr("Delete");
+                    enabled: !root.view.verifying;
+                    clicked => {
+                        AiSettingsState.delete-key(root.provider);
+                    }
+                }
+
+                if root.view.verifying: TSpinner {
+                    size: 20px;
+                }
+            }
+        }
+    }
+}
+
+export component AiSettings {
+    TScrollView {
+        width: root.width;
+        height: root.height;
+        TText {
+            text: @tr("AI Settings");
+            variant: TextVariant.title;
+        }
+
+        TText {
+            text: @tr("API keys are checked with each provider when saved, and stored in the OS credential store.");
+            wrap: word-wrap;
+            tone: TextTone.secondary;
+        }
+
+        AiProviderCard {
+            provider: AiProviderKind.anthropic;
+            title: @tr("Claude (Anthropic)");
+            placeholder: "sk-ant-xxxxxxxxxxxxxxxxxxxx";
+            view: AiSettingsState.anthropic;
+        }
+
+        AiProviderCard {
+            provider: AiProviderKind.openai;
+            title: @tr("ChatGPT (OpenAI)");
+            placeholder: "sk-xxxxxxxxxxxxxxxxxxxx";
+            view: AiSettingsState.openai;
+        }
+    }
+}
