@@ -1,6 +1,7 @@
 // PR のカード（Electron 版の pull-request-view.tsx）と、一覧の 1 行。
 // 3 列: `#番号 タイトル`・ブランチ・チェック・時刻 / 作成者・assignees / レビュアー。
 // Draft の PR は、タイトルの前に Draft のバッジを出す（#179。ツリーの子の PR も同じカードで出す）。
+// AI の判定（#161）があれば、その前に緊急度・優先度のバッジを出し、ツールチップで理由を出す。
 import { TBox } from "../../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../../components/text.slint";
 import { TLink } from "../../components/link.slint";
@@ -11,6 +12,7 @@ import { TBranchArrow } from "../../components/branch-arrow.slint";
 import { TWrapRow, TTreeRow } from "../../components/layout.slint";
 import { Actions } from "../../components/actions.slint";
 import { TBadge } from "../../components/badge.slint";
+import { TTooltip } from "../../components/tooltip.slint";
 import { Theme } from "../../theme.slint";
 import {
     ListRowData,
@@ -18,6 +20,7 @@ import {
     CheckIconKind,
     ReviewStatusKind,
     UpdateColor,
+    PriorityKind,
     PullRequestTexts,
 } from "pull-requests-state.slint";
 
@@ -89,6 +92,28 @@ export component PullRequestCard inherits TBox {
             HorizontalLayout {
                 spacing: 4px;
                 alignment: start;
+                if root.item.assessed: VerticalLayout {
+                    alignment: center;
+                    TTooltip {
+                        tooltip: root.item.assessment-reason;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            if root.item.urgent: TBadge {
+                                text: @tr("Urgent");
+                                tone: TextTone.error;
+                            }
+                            TBadge {
+                                text: root.item.priority == PriorityKind.high ? @tr("High priority")
+                                    : root.item.priority == PriorityKind.medium ? @tr("Medium priority")
+                                    : @tr("Low priority");
+                                tone: root.item.priority == PriorityKind.high ? TextTone.warning
+                                    : root.item.priority == PriorityKind.medium ? TextTone.info
+                                    : TextTone.secondary;
+                            }
+                        }
+                    }
+                }
+
                 if root.item.is-draft: VerticalLayout {
                     alignment: center;
                     TBadge {

@@ -5,6 +5,8 @@
 //! レビュアーの絞り込み）を移したもの。Slint は部品を入れ子に繰り返せないため、ツリーを深さ付きの
 //! 行の並びにする。文言は画面の側で作るので、ここでは種類と値を返す。
 
+use std::collections::HashMap;
+
 use crate::github::{
     CheckRun, CheckRunConclusion, CheckRunStatus, PullRequest, PullRequestUser, ReviewStatus,
 };
@@ -13,6 +15,7 @@ use crate::pull_request_list::time::{
     RelativeTime, Timestamp, UpdateTimeColor, parse_timestamp, relative_time, update_time_color,
 };
 use crate::pull_request_list::tree::PullRequestTreeNode;
+use crate::pull_request_priority::Assessment;
 
 /// インデントする深さの上限（Electron 版の `MAX_INDENT_DEPTH`）。それより深い PR は同じ位置に並べる。
 pub const MAX_INDENT_DEPTH: usize = 5;
@@ -90,6 +93,8 @@ pub struct PullRequestCard {
     pub connected_levels: usize,
     /// Draft の PR か（#179。カードに Draft のバッジを出す）
     pub is_draft: bool,
+    /// AI の判定（#161。緊急度・優先度のバッジと、理由のツールチップを出す）。無ければ `None`
+    pub assessment: Option<Assessment>,
 }
 
 /// チェックのアイコンを決める。
@@ -153,11 +158,27 @@ pub fn pull_request_card(
         indent: 0,
         connected_levels: 0,
         is_draft: pull_request.is_draft,
+        assessment: None,
     }
 }
 
 /// グループ化した PR を、見出しと PR の行の並びにする。PR はツリーを深さ優先でたどった順に並べる。
 pub fn build_rows(groups: &[OwnerGroup], now: Timestamp, utc_offset_seconds: i32) -> Vec<ListRow> {
+    build_rows_with_assessments(groups, &HashMap::new(), now, utc_offset_seconds)
+}
+
+/// [`build_rows`] に、PR ごとの AI の判定（#161。PR の node ID ごと）を添えたもの。
+pub fn build_rows_with_assessments(
+    groups: &[OwnerGroup],
+    assessments: &HashMap<String, Assessment>,
+    now: Timestamp,
+    utc_offset_seconds: i32,
+) -> Vec<ListRow> {
+    let context = RowContext {
+        assessments,
+        now,
+        utc_offset_seconds,
+    };
     let mut rows = Vec::new();
     for owner in groups {
         for repository in &owner.repositories {
@@ -168,18 +189,18 @@ pub fn build_rows(groups: &[OwnerGroup], now: Timestamp, utc_offset_seconds: i32
             }));
             let mut previous_depth = 0;
             for node in &repository.pull_requests {
-                push_node(
-                    &mut rows,
-                    node,
-                    0,
-                    &mut previous_depth,
-                    now,
-                    utc_offset_seconds,
-                );
+                push_node(&mut rows, node, 0, &mut previous_depth, &context);
             }
         }
     }
     rows
+}
+
+/// 行を作るときに、どの行にも使う値。
+struct RowContext<'a> {
+    assessments: &'a HashMap<String, Assessment>,
+    now: Timestamp,
+    utc_offset_seconds: i32,
 }
 
 fn push_node(
@@ -187,10 +208,10 @@ fn push_node(
     node: &PullRequestTreeNode,
     depth: usize,
     previous_depth: &mut usize,
-    now: Timestamp,
-    utc_offset_seconds: i32,
+    context: &RowContext<'_>,
 ) {
-    let mut card = pull_request_card(&node.pull_request, now, utc_offset_seconds);
+    let mut card = pull_request_card(&node.pull_request, context.now, context.utc_offset_seconds);
+    card.assessment = context.assessments.get(&node.pull_request.id).cloned();
     card.indent = depth.min(MAX_INDENT_DEPTH);
     // 深さ k の段の線は、k-1 の深さの PR の子の並びの左にある。上の行がその並びの中（深さ k 以上）
     // なら、線を上の行までつなぐ
@@ -198,14 +219,7 @@ fn push_node(
     rows.push(ListRow::PullRequest(Box::new(card)));
     *previous_depth = depth;
     for child in &node.children {
-        push_node(
-            rows,
-            child,
-            depth + 1,
-            previous_depth,
-            now,
-            utc_offset_seconds,
-        );
+        push_node(rows, child, depth + 1, previous_depth, context);
     }
 }
 
@@ -294,6 +308,52 @@ mod tests {
         let mut draft = pull_request("2", "feature", "main", "app");
         draft.is_draft = true;
         assert!(pull_request_card(&draft, 0, 0).is_draft);
+    }
+
+    #[test]
+    fn cards_carry_their_assessment_including_children() {
+        use crate::pull_request_priority::{Priority, Urgency};
+        // main ← 1 ← 2、3 は判定が無い
+        let groups = group_pull_requests(vec![
+            pull_request("1", "b1", "main", "app"),
+            pull_request("2", "b2", "b1", "app"),
+            pull_request("3", "b3", "main", "app"),
+        ]);
+        let urgent = Assessment {
+            urgency: Urgency::Urgent,
+            priority: Priority::High,
+            reason: "Hotfix".to_owned(),
+        };
+        let low = Assessment {
+            urgency: Urgency::Normal,
+            priority: Priority::Low,
+            reason: "Draft".to_owned(),
+        };
+        let assessments = HashMap::from([
+            ("1".to_owned(), low.clone()),
+            ("2".to_owned(), urgent.clone()),
+        ]);
+        let cards: Vec<(String, Option<Assessment>)> =
+            build_rows_with_assessments(&groups, &assessments, 0, 0)
+                .into_iter()
+                .filter_map(|row| match row {
+                    ListRow::PullRequest(card) => Some((card.title, card.assessment)),
+                    ListRow::Repository(_) => None,
+                })
+                .collect();
+        assert_eq!(
+            cards,
+            [
+                ("1".to_owned(), Some(low)),
+                ("2".to_owned(), Some(urgent)),
+                ("3".to_owned(), None),
+            ]
+        );
+        // 判定を渡さなければ、どのカードにも無い
+        assert!(build_rows(&groups, 0, 0).iter().all(|row| match row {
+            ListRow::PullRequest(card) => card.assessment.is_none(),
+            ListRow::Repository(_) => true,
+        }));
     }
 
     #[test]

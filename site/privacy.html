@@ -23,7 +23,6 @@
       </div>
     </header>
 
-    <!-- AI の機能（#161）を入れたら、送信先とその内容をここに追記する。 -->
     <main class="section">
       <article class="container prose">
         <h1>
@@ -49,13 +48,20 @@
               store: the Keychain on macOS and Credential Manager on Windows.
             </li>
             <li>
+              The API keys for the optional AI features (Anthropic and OpenAI) are also stored in
+              your operating system's credential store.
+            </li>
+            <li>
               Settings and the information tell retrieves from GitHub (such as repositories and pull
-              requests) are kept only on your device.
+              requests), and the results of the AI prioritization, are kept only on your device.
             </li>
           </ul>
 
           <h2>Network communication</h2>
-          <p>tell communicates only with GitHub, for the following purposes:</p>
+          <p>
+            tell communicates with GitHub, and only if you turn on the AI features, with the AI
+            provider you chose. The purposes are:
+          </p>
           <ul>
             <li>
               <strong>GitHub API</strong> (<code>api.github.com</code>): to retrieve the information
@@ -71,8 +77,29 @@
               Access Token is not sent. The Mac App Store version does not do this; its updates are
               delivered by the App Store.
             </li>
+            <li>
+              <strong>AI providers</strong> (<code>api.anthropic.com</code> and
+              <code>api.openai.com</code>), only when you enable the AI features in Settings and
+              save an API key:
+              <ul>
+                <li>
+                  When you save an API key, tell sends it to the provider to check that it works.
+                </li>
+                <li>
+                  To judge the urgency and priority of open pull requests, tell sends each pull
+                  request's repository and number, title, description, author, creation and update
+                  times, CI results, reviewers and their review states, the text of reviews, and the
+                  changes tell observed since earlier fetches. A pull request is sent again only
+                  when this information changes. Your GitHub Personal Access Token is not sent.
+                </li>
+              </ul>
+            </li>
           </ul>
-          <p>Your use of GitHub is subject to GitHub's own privacy policy.</p>
+          <p>
+            Your use of GitHub is subject to GitHub's own privacy policy. Information sent to an AI
+            provider is handled under that provider's privacy policy and API terms (Anthropic or
+            OpenAI). tell asks OpenAI not to store the responses (<code>store: false</code>).
+          </p>
 
           <h2>Contact</h2>
           <p>
@@ -100,13 +127,20 @@
               Keychain、Windows は資格情報マネージャー）に保存します。
             </li>
             <li>
-              設定と、GitHub
-              から取得した情報（リポジトリ・プルリクエストなど）は、端末の中だけに置きます。
+              AI の機能（Anthropic・OpenAI。使うかは任意）の API キーも、OS
+              の資格情報の保存場所に保存します。
+            </li>
+            <li>
+              設定と、GitHub から取得した情報（リポジトリ・プルリクエストなど）、AI
+              による判定の結果は、端末の中だけに置きます。
             </li>
           </ul>
 
           <h2>通信先</h2>
-          <p>tell が通信するのは GitHub だけです。通信の目的は次の 3 つです。</p>
+          <p>
+            tell が通信するのは GitHub と、AI の機能を有効にしたときだけ、選んだ AI
+            の提供元です。通信の目的は次のとおりです。
+          </p>
           <ul>
             <li>
               <strong>GitHub の API</strong>（<code>api.github.com</code>）:
@@ -123,8 +157,29 @@
               は送りません。Mac App Store 版はこの通信を行わず、アップデートは App Store
               が行います。
             </li>
+            <li>
+              <strong>AI の提供元</strong
+              >（<code>api.anthropic.com</code>・<code>api.openai.com</code>）: 設定で AI
+              の機能を有効にし、API キーを保存したときだけ通信します。
+              <ul>
+                <li>API キーを保存するときに、使えるかを確かめるため、キーを提供元に送ります。</li>
+                <li>
+                  Open なプルリクエストの緊急度と優先度を判定するため、プルリクエストごとに、
+                  リポジトリと番号・タイトル・説明・作成者・作成と更新の日時・CI
+                  の結果・レビュアーとレビューの状態・レビューの本文・前回の取得からの変化を送ります。
+                  これらが変わったときだけ、送り直します。GitHub の Personal Access Token
+                  は送りません。
+                </li>
+              </ul>
+            </li>
           </ul>
-          <p>GitHub の利用には、GitHub のプライバシーポリシーが適用されます。</p>
+          <p>
+            GitHub の利用には、GitHub のプライバシーポリシーが適用されます。AI
+            の提供元に送った情報は、その提供元（Anthropic・OpenAI）のプライバシーポリシーと API
+            の規約のもとで扱われます。OpenAI には、応答を保存しないよう指定しています（<code
+              >store: false</code
+            >）。
+          </p>
 
           <h2>お問い合わせ</h2>
           <p>

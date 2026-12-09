@@ -16,6 +16,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use tell_core::ai::AiKeyError;
 use tell_core::github::{self, GitHubError};
 use tell_core::pull_request_list::Timestamp;
+use tell_core::pull_request_priority::AssessmentError;
 use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
 use tell_core::settings_screen::{
     PickerStatus, PickerToggle, RepositoryPicker, RepositorySource, SettingsNotice,
@@ -740,6 +741,17 @@ fn account_items(
         .collect()
 }
 
+/// AI の API の失敗を、トーストに添える短い説明にする（キーは含まない）。
+fn ai_key_error_detail(error: &AiKeyError) -> String {
+    match error {
+        AiKeyError::InvalidKey => "HTTP 401".to_owned(),
+        AiKeyError::PermissionDenied => "HTTP 403".to_owned(),
+        AiKeyError::RateLimited => "HTTP 429".to_owned(),
+        AiKeyError::Server { status } | AiKeyError::Http { status } => format!("HTTP {status}"),
+        AiKeyError::Network { detail } => detail.clone(),
+    }
+}
+
 /// 知らせる内容を、トーストの種類と値にする。
 fn toast_of(
     notice: &SettingsNotice,
@@ -775,15 +787,7 @@ fn toast_of(
             (ToastKind::AiKeySaved, provider.name().to_owned(), none())
         }
         SettingsNotice::AiKeySavedUnverified { provider, error } => {
-            let detail = match error {
-                AiKeyError::InvalidKey => "HTTP 401".to_owned(),
-                AiKeyError::PermissionDenied => "HTTP 403".to_owned(),
-                AiKeyError::RateLimited => "HTTP 429".to_owned(),
-                AiKeyError::Server { status } | AiKeyError::Http { status } => {
-                    format!("HTTP {status}")
-                }
-                AiKeyError::Network { detail } => detail.clone(),
-            };
+            let detail = ai_key_error_detail(error);
             (
                 ToastKind::AiKeySavedUnverified,
                 provider.name().to_owned(),
@@ -805,6 +809,21 @@ fn toast_of(
                 }
                 AiKeyError::Network { detail } => (ToastKind::AiFailed, name, detail.clone()),
             }
+        }
+        SettingsNotice::AiAssessmentFailed { provider, error } => {
+            let detail = match error {
+                AssessmentError::Api(error) => ai_key_error_detail(error),
+                AssessmentError::Refused => "refusal".to_owned(),
+                AssessmentError::Truncated => "max tokens".to_owned(),
+                AssessmentError::InvalidResponse { detail } => {
+                    format!("invalid response: {detail}")
+                }
+            };
+            (
+                ToastKind::AiAssessmentFailed,
+                provider.name().to_owned(),
+                detail,
+            )
         }
         SettingsNotice::GitHub(error) => match error {
             GitHubError::Unauthorized => (ToastKind::GithubUnauthorized, none(), none()),
@@ -1209,6 +1228,47 @@ mod tests {
             .2,
             "offline"
         );
+    }
+
+    #[test]
+    fn assessment_failures_are_warnings_with_a_short_detail() {
+        let no_time = |_: i64| None;
+        let failed = |error| SettingsNotice::AiAssessmentFailed {
+            provider: tell_core::ai::AiProvider::Anthropic,
+            error,
+        };
+        for (error, detail) in [
+            (AssessmentError::Api(AiKeyError::InvalidKey), "HTTP 401"),
+            (AssessmentError::Api(AiKeyError::RateLimited), "HTTP 429"),
+            (
+                AssessmentError::Api(AiKeyError::Server { status: 529 }),
+                "HTTP 529",
+            ),
+            (
+                AssessmentError::Api(AiKeyError::Network {
+                    detail: "offline".into(),
+                }),
+                "offline",
+            ),
+            (AssessmentError::Refused, "refusal"),
+            (AssessmentError::Truncated, "max tokens"),
+            (
+                AssessmentError::InvalidResponse {
+                    detail: "no text block".into(),
+                },
+                "invalid response: no text block",
+            ),
+        ] {
+            assert_eq!(
+                toast_of(&failed(error), no_time),
+                (
+                    ToastKind::AiAssessmentFailed,
+                    "Anthropic".into(),
+                    detail.into()
+                )
+            );
+        }
+        assert!(!failed(AssessmentError::Refused).is_success());
     }
 
     #[test]

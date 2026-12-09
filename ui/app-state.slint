@@ -63,6 +63,8 @@ export enum ToastKind {
     ai-server,
     // detail は失敗の説明
     ai-failed,
+    // AI で PR の緊急度・優先度を判定できなかった（#161）。value は提供元の名前、detail は失敗の説明
+    ai-assessment-failed,
     // アップデートの適用を始められなかった（再起動しなかった）
     update-install-failed,
     // Debug Store ビューアで設定フォルダを開けなかった
@@ -176,6 +178,9 @@ export global Messages {
         if kind == ToastKind.ai-failed {
             return @tr("Could not verify the {} API key: {}", value, detail);
         }
+        if kind == ToastKind.ai-assessment-failed {
+            return @tr("Could not prioritize pull requests with {} ({}). The list is shown without AI priorities.", value, detail);
+        }
         if kind == ToastKind.update-install-failed {
             return @tr("Could not install the update: {}", value);
         }
@@ -189,7 +194,7 @@ export global Messages {
         if kind == ToastKind.copied || kind == ToastKind.account-registered || kind == ToastKind.token-updated || kind == ToastKind.account-deleted || kind == ToastKind.ai-key-saved || kind == ToastKind.ai-key-deleted {
             return ToastSeverity.success;
         }
-        if kind == ToastKind.ai-key-saved-unverified {
+        if kind == ToastKind.ai-key-saved-unverified || kind == ToastKind.ai-assessment-failed {
             return ToastSeverity.warning;
         }
         return ToastSeverity.error;

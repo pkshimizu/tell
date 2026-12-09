@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::github::error::{GitHubError, graphql_error};
 use crate::github::model::{
     CheckRun, CheckRunConclusion, CheckRunStatus, CheckStatusState, Owner, PullRequest,
-    PullRequestReviewer, PullRequestUser, Repository, ReviewStatus, StatusChecks,
+    PullRequestReviewer, PullRequestUser, Repository, ReviewComment, ReviewStatus, StatusChecks,
 };
 
 /// GraphQL の応答の本文を PR の一覧にする。
@@ -117,6 +117,8 @@ struct PullRequestNode {
     head_ref_name: Option<String>,
     #[serde(default)]
     is_draft: Option<bool>,
+    #[serde(default)]
+    body: Option<String>,
     #[serde(default)]
     author: Option<ActorNode>,
     #[serde(default)]
@@ -243,7 +245,29 @@ fn convert_pull_request(repo: &RepositoryNode, pr: &PullRequestNode) -> PullRequ
         status_checks: status_checks(pr),
         // 欠けている（null を含む）ときは Draft ではないとみなす
         is_draft: pr.is_draft.unwrap_or(false),
+        body: text(&pr.body),
+        review_comments: review_comments(pr),
     }
+}
+
+/// 本文のあるレビューを、応答の順（古い順）に並べる。作成者のいない（消えたユーザーの）レビューは
+/// `ghost` にする。
+fn review_comments(pr: &PullRequestNode) -> Vec<ReviewComment> {
+    Connection::items(&pr.reviews)
+        .filter_map(|review| {
+            let body = non_empty(&review.body)?;
+            Some(ReviewComment {
+                author: review
+                    .author
+                    .as_ref()
+                    .and_then(|author| non_empty(&author.login))
+                    .unwrap_or("ghost")
+                    .to_owned(),
+                state: text(&review.state),
+                body: body.to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// レビュー依頼とレビューから、レビュアーの一覧を作る。

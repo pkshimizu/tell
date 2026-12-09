@@ -175,6 +175,17 @@ impl From<CheckRunConclusion> for String {
     }
 }
 
+/// 本文のあるレビュー（#161。AI に PR の状況を渡すため）。Electron 版には無い。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewComment {
+    /// レビューした人のログイン名
+    pub author: String,
+    /// GitHub のレビューの状態（`APPROVED`・`CHANGES_REQUESTED`・`COMMENTED` など。そのまま持つ）
+    pub state: String,
+    pub body: String,
+}
+
 /// 1 つのチェック（`GitHubApiCheckRun`）。CheckRun も StatusContext もこの形にする。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckRun {
@@ -213,4 +224,10 @@ pub struct PullRequest {
     /// Draft の PR か（#179。Electron 版には無い項目なので、無いときは `false` にする）
     #[serde(default)]
     pub is_draft: bool,
+    /// PR の説明（#161。Electron 版には無い項目なので、無いときは空にする。空なら JSON に出さない）
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    /// 本文のあるレビュー（古い順。#161。無ければ JSON に出さない）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_comments: Vec<ReviewComment>,
 }

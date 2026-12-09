@@ -73,6 +73,7 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
 | アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT・API キーは入れない。AI の有効 / 無効は `ai`）                                   |
 | ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                                                    |
 | 取得した PR の履歴     | 設定フォルダの `pull_requests.sqlite3`（30 日・1 PR あたり 100 件を超えた分は消す）                                  |
+| AI の判定（#161）      | 同じ `pull_requests.sqlite3` の `pull_request_assessments`（PR ごとに最新の 1 つ。履歴と一緒に消す）                 |
 
 - `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）

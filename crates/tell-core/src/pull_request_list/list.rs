@@ -4,11 +4,12 @@
 //! `groupedPullRequests`）を移したもの。
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::github::{Owner, PullRequest, Repository};
 use crate::pull_request_list::time::parse_timestamp;
 use crate::pull_request_list::tree::{PullRequestTreeNode, build_pull_request_tree};
+use crate::pull_request_priority::{Assessment, sort_by_assessment};
 use crate::settings::{SortKey, SortOrder};
 
 /// 1 つのオーナーの PR。リポジトリは、並べ替えたあとの PR の順で最初に出てきた順に並ぶ。
@@ -142,13 +143,17 @@ pub fn group_pull_requests(pull_requests: Vec<PullRequest>) -> Vec<OwnerGroup> {
         .collect()
 }
 
-/// 画面に出す PR の一覧を作る。絞り込み（`only_mine` のとき）→ 並べ替え → グループ化 → ツリーの順。
+/// 画面に出す PR の一覧を作る。絞り込み（`only_mine` のとき）→ 並べ替え → AI の判定（#161。
+/// `assessments` が空なら何もしない）で緊急 → 優先度の順に並べ直す → グループ化 → ツリーの順。
+///
+/// AI の判定が同じ PR は、並べ替え（既定は更新日時の新しい順）の順を保つ。
 pub fn build_pull_request_list<S: AsRef<str>>(
     pull_requests: Vec<PullRequest>,
     only_mine: bool,
     my_logins: &[S],
     sort_by: SortKey,
     order: SortOrder,
+    assessments: &HashMap<String, Assessment>,
 ) -> Vec<OwnerGroup> {
     let mut pull_requests = if only_mine {
         filter_my_pull_requests(pull_requests, my_logins)
@@ -156,6 +161,7 @@ pub fn build_pull_request_list<S: AsRef<str>>(
         pull_requests
     };
     sort_pull_requests(&mut pull_requests, sort_by, order);
+    sort_by_assessment(&mut pull_requests, assessments);
     group_pull_requests(pull_requests)
 }
 
@@ -479,6 +485,7 @@ mod tests {
             &["me"],
             SortKey::UpdatedAt,
             SortOrder::Desc,
+            &HashMap::new(),
         );
         // 2 の親の 1 は、並べ替えで 2 より後ろでも親になる
         assert_eq!(mine[0].repositories[0].pull_requests.len(), 1);
@@ -492,6 +499,7 @@ mod tests {
             &["me"],
             SortKey::UpdatedAt,
             SortOrder::Desc,
+            &HashMap::new(),
         );
         let roots: Vec<&str> = all[0].repositories[0]
             .pull_requests
@@ -510,7 +518,49 @@ mod tests {
             &["me"],
             SortKey::CreatedAt,
             SortOrder::Asc,
+            &HashMap::new(),
         );
         assert!(groups.is_empty());
+    }
+
+    #[test]
+    fn build_list_puts_urgent_and_high_priority_first() {
+        use crate::pull_request_priority::{Priority, Urgency};
+        let assessed = |urgency, priority| Assessment {
+            urgency,
+            priority,
+            reason: String::new(),
+        };
+        let pull_requests = vec![
+            with_dates(pr("1"), "2026-01-01T00:00:00Z", "2026-01-04T00:00:00Z"),
+            with_dates(pr("2"), "2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z"),
+            with_dates(pr("3"), "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"),
+            with_dates(pr("4"), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+        ];
+        let assessments = HashMap::from([
+            ("1".to_owned(), assessed(Urgency::Normal, Priority::Low)),
+            ("2".to_owned(), assessed(Urgency::Normal, Priority::High)),
+            ("3".to_owned(), assessed(Urgency::Urgent, Priority::Low)),
+            ("4".to_owned(), assessed(Urgency::Normal, Priority::High)),
+        ]);
+        let roots = |assessments: &HashMap<String, Assessment>| -> Vec<String> {
+            build_pull_request_list(
+                pull_requests.clone(),
+                false,
+                &["me"],
+                SortKey::UpdatedAt,
+                SortOrder::Desc,
+                assessments,
+            )[0]
+            .repositories[0]
+                .pull_requests
+                .iter()
+                .map(|node| node.pull_request.id.clone())
+                .collect()
+        };
+        // 緊急 → 優先度 → 更新日時（新しい順）
+        assert_eq!(roots(&assessments), ["3", "2", "4", "1"]);
+        // 判定が無ければ今までどおり（更新日時の新しい順）
+        assert_eq!(roots(&HashMap::new()), ["1", "2", "3", "4"]);
     }
 }
