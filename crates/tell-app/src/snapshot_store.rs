@@ -101,6 +101,9 @@ impl From<serde_json::Error> for SnapshotStoreError {
 }
 
 /// 保存した 1 つのスナップショット。
+///
+/// 読み出し（[`SnapshotStore::history`]）は、今はテストだけが使う。経緯をたどる #161 で画面から使う。
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub pull_request: PullRequest,
@@ -133,6 +136,8 @@ impl SnapshotStore {
             std::fs::create_dir_all(parent)?;
         }
         let mut connection = Connection::open(path)?;
+        // ほかの接続が書き込み中なら、すぐに失敗せず少し待つ
+        connection.busy_timeout(std::time::Duration::from_secs(5))?;
         // 書き込みの途中で終わっても壊れないよう、WAL にする
         connection.pragma_update(None, "journal_mode", "WAL")?;
         migrations().to_latest(&mut connection)?;
@@ -186,7 +191,8 @@ impl SnapshotStore {
         Ok(outcome)
     }
 
-    /// `pull_request_id` の PR のスナップショット（古い順）。
+    /// `pull_request_id` の PR のスナップショット（古い順）。今はテストだけが使う（#161 で使う）。
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn history(&self, pull_request_id: &str) -> Result<Vec<Snapshot>, SnapshotStoreError> {
         let mut statement = self.connection.prepare(
             "SELECT data, fetched_at, last_seen_at FROM pull_request_snapshots
@@ -652,10 +658,17 @@ mod tests {
         writer.save(vec![pull_request("a", 1)], NOW);
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            let saved = SnapshotStore::open(&path)
-                .and_then(|store| store.history("a"))
-                .map(|history| history.len())
-                .unwrap_or(0);
+            // 読むだけで開く（SnapshotStore::open はスキーマを上げるので、書き込みのスレッドと競う）
+            let saved =
+                Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                    .and_then(|connection| {
+                        connection.query_row(
+                        "SELECT COUNT(*) FROM pull_request_snapshots WHERE pull_request_id = 'a'",
+                        [],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    })
+                    .unwrap_or(0);
             if saved == 1 {
                 break;
             }

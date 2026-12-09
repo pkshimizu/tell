@@ -71,6 +71,7 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
 | PAT                    | OS の資格情報の保存場所（service `net.noncore.tell.github`、account はアカウントの ID） |
 | アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT は入れない）                                        |
 | ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                       |
+| 取得した PR の履歴     | 設定フォルダの `pull_requests.sqlite3`（30 日・1 PR あたり 100 件を超えた分は消す）     |
 
 - `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）
