@@ -75,6 +75,10 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
 
 - `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）
+- `pull_requests.sqlite3` が SQLite のファイルでない・壊れているときは、元のファイルを
+  `pull_requests.sqlite3.broken-{日時}` に移して作り直す（移したことをログに 1 回出す）。新しい版の
+  アプリが書いたもの（スキーマの版が先に進んでいる）は移さず、そのアプリでは履歴を保存しない
+  （`crates/tell-core/src/snapshot_file.rs`）
 - 初めての起動で、Electron 版の `config.json`（設定フォルダの `tell/`）を取り込む。取り込んだことは
   `settings.json` の `electron_import` に記録する。消すと、次の起動でもう一度取り込む
   （`crates/tell-app/src/migration.rs`）。Mac App Store 版（`mas` のフィーチャー）は App Sandbox の外を

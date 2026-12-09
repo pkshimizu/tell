@@ -4,21 +4,30 @@
 //!   [`migrations`] の末尾に足す（既にある手順は書き換えない）
 //! - 1 つの PR について、内容が前回のスナップショットと同じなら行を増やさず、最後に確かめた日時
 //!   （`last_seen_at`）だけを進める。変わったときだけ行を足し、前回と比べた変化を返す
-//!   （比べる処理は `tell_core::pull_request_history`）
+//!   （比べる処理は `tell_core::pull_request_history`）。比べない項目（updated_at・担当者・アバターの
+//!   URL など）だけが変わったときは、行は足すが変化には入れない
 //! - 古い履歴は、保存のたびに `tell_core::pull_request_history` の上限（期間と件数）で消す
 //! - 書き込みは [`SnapshotWriter`] の専用のスレッドで行い、画面のスレッドを止めない。失敗はログに
 //!   残すだけにして、PR の一覧の表示には影響させない
+//! - ファイルが SQLite でない・壊れているときは、元のファイルを `pull_requests.sqlite3.broken-{日時}`
+//!   に移して作り直す。新しい版のアプリが書いたもの（スキーマの版が先に進んでいる）は移さず、この
+//!   アプリでは保存をやめる（扱いは `tell_core::snapshot_file`）
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
-use rusqlite::{Connection, OptionalExtension, params};
-use rusqlite_migration::{M, Migrations};
+use chrono::Utc;
+use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
+use rusqlite_migration::{M, MigrationDefinitionError, Migrations};
 use tell_core::github::{CheckStatusState, PullRequest};
 use tell_core::pull_request_history::{
     MAX_SNAPSHOTS_PER_PULL_REQUEST, PullRequestChanges, retention_cutoff, unique_pull_requests,
 };
 use tell_core::pull_request_list::Timestamp;
+use tell_core::snapshot_file::{
+    COMPANION_SUFFIXES, SnapshotFileFailure, SnapshotFileRecovery, broken_file_name, recovery,
+};
 
 /// 設定フォルダの中の、スナップショットのファイルの名前。
 pub const FILE_NAME: &str = "pull_requests.sqlite3";
@@ -76,6 +85,29 @@ impl std::fmt::Display for SnapshotStoreError {
 
 impl std::error::Error for SnapshotStoreError {}
 
+impl SnapshotStoreError {
+    /// 開けなかった・保存できなかった理由の種類（扱いは `tell_core::snapshot_file::recovery`）。
+    fn failure(&self) -> SnapshotFileFailure {
+        let sqlite = match self {
+            Self::Sqlite(error) => Some(error),
+            Self::Migration(rusqlite_migration::Error::RusqliteError { err, .. }) => Some(err),
+            Self::Migration(rusqlite_migration::Error::MigrationDefinition(
+                MigrationDefinitionError::DatabaseTooFarAhead,
+            )) => return SnapshotFileFailure::NewerSchema,
+            _ => None,
+        };
+        match sqlite.and_then(rusqlite::Error::sqlite_error_code) {
+            Some(ErrorCode::NotADatabase) => SnapshotFileFailure::NotADatabase,
+            Some(ErrorCode::DatabaseCorrupt) => SnapshotFileFailure::Corrupt,
+            _ => SnapshotFileFailure::Other,
+        }
+    }
+
+    fn recovery(&self) -> SnapshotFileRecovery {
+        recovery(self.failure())
+    }
+}
+
 impl From<std::io::Error> for SnapshotStoreError {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
@@ -116,7 +148,8 @@ pub struct Snapshot {
 /// 1 回の保存の結果。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SaveOutcome {
-    /// 前回から変わった（または初めての）PR の変化。変わらなかった PR は入れない
+    /// 前回から変わった（または初めての）PR の変化。比べる項目（タイトル・Draft・レビュー・CI）が
+    /// 変わらなかった PR は入れない（updated_at などだけが変わった PR も入れない）
     pub changed: Vec<PullRequestChanges>,
     /// 内容が前回と同じだった PR の数
     pub unchanged: usize,
@@ -179,9 +212,11 @@ impl SnapshotStore {
                 _ => {
                     insert(&transaction, pull_request, now)?;
                     if latest.is_none() || previous.is_some() {
-                        outcome
-                            .changed
-                            .push(PullRequestChanges::between(previous.as_ref(), pull_request));
+                        let changes = PullRequestChanges::between(previous.as_ref(), pull_request);
+                        // 比べない項目（updated_at など）だけが変わったときは、行は足すが変化には入れない
+                        if !changes.changes.is_empty() {
+                            outcome.changed.push(changes);
+                        }
                     }
                 }
             }
@@ -216,6 +251,60 @@ impl SnapshotStore {
         }
         Ok(snapshots)
     }
+}
+
+/// `path` を開く。SQLite のファイルでない・壊れているときは、元のファイルを
+/// `{名前}.broken-{timestamp}` に移して作り直す。新しい版のアプリが書いたものは移さずに失敗する。
+fn open_or_recreate(path: &Path, timestamp: &str) -> Result<SnapshotStore, SnapshotStoreError> {
+    match SnapshotStore::open(path) {
+        Err(error) if error.recovery() == SnapshotFileRecovery::MoveAsideAndRecreate => {
+            move_aside(path, timestamp, &error)?;
+            SnapshotStore::open(path)
+        }
+        result => result,
+    }
+}
+
+/// 壊れた `path` を `{名前}.broken-{timestamp}` に移し、移したことをログに出す。SQLite が一緒に
+/// 作るファイル（`-wal`・`-shm`）も同じ名前の後ろに付けて移す（古い WAL を新しいファイルに当てない
+/// よう、本体より先に移す）。接続を閉じてから呼ぶ。
+fn move_aside(
+    path: &Path,
+    timestamp: &str,
+    reason: &SnapshotStoreError,
+) -> Result<PathBuf, SnapshotStoreError> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(FILE_NAME);
+    let broken = dir.join(broken_file_name(file_name, timestamp, |name| {
+        dir.join(name).exists()
+    }));
+    for suffix in COMPANION_SUFFIXES {
+        match std::fs::rename(with_suffix(path, suffix), with_suffix(&broken, suffix)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+    }
+    std::fs::rename(path, &broken)?;
+    tracing::warn!(
+        "The snapshot store {} could not be read ({reason}). Moved it to {} and started a new one.",
+        path.display(),
+        broken.display()
+    );
+    Ok(broken)
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(path.as_os_str());
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// 壊れたファイルを移す先の名前に付ける日時。
+fn timestamp() -> String {
+    Utc::now().format("%Y%m%dT%H%M%SZ").to_string()
 }
 
 /// `pull_request_id` の最新のスナップショットの ID と JSON。
@@ -346,12 +435,29 @@ impl SnapshotWriter {
 }
 
 /// 頼みを順に保存する。ファイルを開けないときは、次の頼みのときに開き直す。
+///
+/// 壊れたファイルは移して作り直す（[`open_or_recreate`]。保存の途中で壊れていると分かったときも、
+/// 閉じて移し、次の頼みのときに作り直す）。新しい版のアプリが書いたファイルなら、ログを 1 回だけ
+/// 出して、このアプリでは保存をやめる。
 fn run_writer(path: &Path, receiver: &mpsc::Receiver<SaveJob>) {
     let mut store: Option<SnapshotStore> = None;
+    let mut stopped = false;
     for job in receiver {
+        if stopped {
+            continue;
+        }
         if store.is_none() {
-            match SnapshotStore::open(path) {
+            match open_or_recreate(path, &timestamp()) {
                 Ok(opened) => store = Some(opened),
+                Err(error) if error.recovery() == SnapshotFileRecovery::KeepAndStop => {
+                    tracing::warn!(
+                        "The snapshot store {} was written by a newer version of tell ({error}). \
+                         Snapshots are not saved until tell is updated.",
+                        path.display()
+                    );
+                    stopped = true;
+                    continue;
+                }
                 Err(error) => {
                     tracing::error!(
                         "Failed to open the snapshot store {}: {error}",
@@ -366,7 +472,19 @@ fn run_writer(path: &Path, receiver: &mpsc::Receiver<SaveJob>) {
         };
         match opened.save(&job.pull_requests, job.now) {
             Ok(outcome) => log_outcome(&outcome),
-            Err(error) => tracing::error!("Failed to save the pull request snapshots: {error}"),
+            Err(error) => {
+                tracing::error!("Failed to save the pull request snapshots: {error}");
+                if error.recovery() == SnapshotFileRecovery::MoveAsideAndRecreate {
+                    // 閉じてから移す。次の頼みのときに作り直す
+                    store = None;
+                    if let Err(move_error) = move_aside(path, &timestamp(), &error) {
+                        tracing::error!(
+                            "Failed to move the broken snapshot store {}: {move_error}",
+                            path.display()
+                        );
+                    }
+                }
+            }
         }
     }
 }
@@ -400,6 +518,7 @@ mod tests {
     use tell_core::pull_request_history::{PullRequestChange, RETENTION_DAYS};
 
     use super::*;
+    use crate::test_logs::Logs;
 
     const DAY: Timestamp = 24 * 60 * 60 * 1000;
     const NOW: Timestamp = 1_800_000_000_000;
@@ -544,6 +663,23 @@ mod tests {
     }
 
     #[test]
+    fn uncompared_fields_add_a_snapshot_without_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = open(&dir);
+        store.save(&[pull_request("a", 1)], NOW).unwrap();
+        let mut touched = pull_request("a", 1);
+        touched.updated_at = "2026-12-02T00:00:00Z".to_owned();
+        touched.author.avatar_url = "https://avatars.example/alice".to_owned();
+
+        let outcome = store.save(&[touched.clone()], NOW + 60_000).unwrap();
+        assert_eq!(outcome.changed, []);
+        assert_eq!(outcome.unchanged, 0);
+        let history = store.history("a").unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].pull_request, touched);
+    }
+
+    #[test]
     fn duplicates_in_one_fetch_are_saved_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = open(&dir);
@@ -675,6 +811,223 @@ mod tests {
             assert!(Instant::now() < deadline, "the snapshot was not saved");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    /// フォルダの中のファイルの名前（並べたもの）。
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// 新しい版のアプリが書いた（スキーマの版が先に進んでいる）ファイルを作る。
+    fn write_newer_schema(path: &Path) {
+        let connection = Connection::open(path).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE future (value TEXT);
+                 INSERT INTO future VALUES ('kept');
+                 PRAGMA user_version = 99;",
+            )
+            .unwrap();
+    }
+
+    fn assert_newer_schema_is_kept(path: &Path) {
+        let connection = Connection::open(path).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 99);
+        let value: String = connection
+            .query_row("SELECT value FROM future", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(value, "kept");
+    }
+
+    /// 1 つの PR を保存したファイルの、スキーマの表（1 ページ目の見出しより後ろ）を壊す。
+    fn write_corrupt(path: &Path) {
+        SnapshotStore::open(path)
+            .unwrap()
+            .save(&[pull_request("a", 1)], NOW)
+            .unwrap();
+        let mut bytes = std::fs::read(path).unwrap();
+        bytes[100..4096].fill(0xFF);
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    fn run_jobs(path: &Path, count: usize) -> String {
+        let logs = Logs::default();
+        logs.capture();
+        let (sender, receiver) = mpsc::channel();
+        for index in 0..count {
+            sender
+                .send(SaveJob {
+                    pull_requests: vec![pull_request("a", 1)],
+                    now: NOW + i64::try_from(index).unwrap(),
+                })
+                .unwrap();
+        }
+        drop(sender);
+        run_writer(path, &receiver);
+        logs.text()
+    }
+
+    #[test]
+    fn failures_are_classified() {
+        let dir = tempfile::tempdir().unwrap();
+        let garbage = dir.path().join("garbage");
+        std::fs::write(&garbage, "not a database, but long enough to have a header").unwrap();
+        let corrupt = dir.path().join("corrupt");
+        write_corrupt(&corrupt);
+        let newer = dir.path().join("newer");
+        write_newer_schema(&newer);
+        let failure = |path: &Path| SnapshotStore::open(path).err().unwrap().failure();
+        assert_eq!(failure(&garbage), SnapshotFileFailure::NotADatabase);
+        assert_eq!(failure(&corrupt), SnapshotFileFailure::Corrupt);
+        assert_eq!(failure(&newer), SnapshotFileFailure::NewerSchema);
+        assert_eq!(
+            SnapshotStoreError::Io(std::io::Error::other("disk full")).failure(),
+            SnapshotFileFailure::Other
+        );
+    }
+
+    #[test]
+    fn non_sqlite_file_is_moved_aside_and_recreated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "not a database, but long enough to have a header").unwrap();
+
+        let mut store = open_or_recreate(&path, "T1").unwrap();
+        let outcome = store.save(&[pull_request("a", 1)], NOW).unwrap();
+        assert_eq!(outcome.changed.len(), 1);
+        drop(store);
+
+        let broken = dir.path().join(format!("{FILE_NAME}.broken-T1"));
+        assert_eq!(
+            std::fs::read_to_string(&broken).unwrap(),
+            "not a database, but long enough to have a header"
+        );
+        assert_eq!(
+            names_in(dir.path()),
+            [FILE_NAME.to_owned(), format!("{FILE_NAME}.broken-T1")]
+        );
+        assert_eq!(
+            open_or_recreate(&path, "T2")
+                .unwrap()
+                .history("a")
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn move_aside_moves_the_companion_files_and_avoids_existing_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "main").unwrap();
+        std::fs::write(with_suffix(&path, "-wal"), "wal").unwrap();
+        std::fs::write(with_suffix(&path, "-shm"), "shm").unwrap();
+        std::fs::write(dir.path().join(format!("{FILE_NAME}.broken-T1")), "old").unwrap();
+
+        let reason = SnapshotStoreError::Io(std::io::Error::other("broken"));
+        let broken = move_aside(&path, "T1", &reason).unwrap();
+        assert_eq!(broken, dir.path().join(format!("{FILE_NAME}.broken-T1-1")));
+        assert_eq!(std::fs::read_to_string(&broken).unwrap(), "main");
+        assert_eq!(
+            std::fs::read_to_string(with_suffix(&broken, "-wal")).unwrap(),
+            "wal"
+        );
+        assert_eq!(
+            std::fs::read_to_string(with_suffix(&broken, "-shm")).unwrap(),
+            "shm"
+        );
+        assert_eq!(
+            names_in(dir.path()),
+            [
+                format!("{FILE_NAME}.broken-T1"),
+                format!("{FILE_NAME}.broken-T1-1"),
+                format!("{FILE_NAME}.broken-T1-1-shm"),
+                format!("{FILE_NAME}.broken-T1-1-wal"),
+            ]
+        );
+    }
+
+    #[test]
+    fn corrupt_file_is_moved_aside_and_recreated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        write_corrupt(&path);
+        let corrupted = std::fs::read(&path).unwrap();
+
+        let store = open_or_recreate(&path, "T1").unwrap();
+        assert_eq!(count(&store), 0);
+        drop(store);
+        assert_eq!(
+            std::fs::read(dir.path().join(format!("{FILE_NAME}.broken-T1"))).unwrap(),
+            corrupted
+        );
+    }
+
+    #[test]
+    fn newer_schema_is_kept_and_not_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        write_newer_schema(&path);
+
+        let error = open_or_recreate(&path, "T1").err().unwrap();
+        assert_eq!(error.recovery(), SnapshotFileRecovery::KeepAndStop);
+        assert_eq!(names_in(dir.path()), [FILE_NAME]);
+        assert_newer_schema_is_kept(&path);
+    }
+
+    #[test]
+    fn readable_file_is_opened_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        SnapshotStore::open(&path)
+            .unwrap()
+            .save(&[pull_request("a", 1)], NOW)
+            .unwrap();
+        let store = open_or_recreate(&path, "T1").unwrap();
+        assert_eq!(store.history("a").unwrap().len(), 1);
+        drop(store);
+        assert_eq!(names_in(dir.path()), [FILE_NAME]);
+    }
+
+    #[test]
+    fn writer_moves_a_broken_file_once_and_keeps_saving() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(&path, "not a database, but long enough to have a header").unwrap();
+
+        let logs = run_jobs(&path, 3);
+        assert_eq!(logs.matches("Moved it to").count(), 1, "{logs}");
+        assert!(!logs.contains("ERROR"), "{logs}");
+        let history = SnapshotStore::open(&path).unwrap().history("a").unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].last_seen_at, NOW + 2);
+        let broken = names_in(dir.path())
+            .into_iter()
+            .filter(|name| name.contains(".broken-"))
+            .count();
+        assert_eq!(broken, 1);
+    }
+
+    #[test]
+    fn writer_keeps_a_newer_file_and_logs_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        write_newer_schema(&path);
+
+        let logs = run_jobs(&path, 3);
+        assert_eq!(logs.matches("newer version of tell").count(), 1, "{logs}");
+        assert!(!logs.contains("ERROR"), "{logs}");
+        assert_eq!(names_in(dir.path()), [FILE_NAME]);
+        assert_newer_schema_is_kept(&path);
     }
 
     #[test]
