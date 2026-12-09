@@ -42,6 +42,9 @@ arboard = { version = "3", default-features = false }
 tempfile = "3"
 # 登録したアカウントの ID（#220）
 uuid = { version = "1", features = ["v4"] }
+# 取得した PR のスナップショットの保存（#160）。bundled で SQLite をアプリに組み込む
+rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite_migration = "2.9"
 # アプリ内アップデート（#219）。#211 で確かめた版。tell-app の velopack のフィーチャーでだけ入れる
 velopack = "1.2.161"
 
