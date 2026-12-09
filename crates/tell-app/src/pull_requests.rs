@@ -5,6 +5,7 @@
 //!
 //! - 1 秒ごとのタイマーで自動更新を数え、画面（global の `PullRequests`）に値を入れ直す
 //! - PR の取得とトークンの確かめを、別スレッド（[`Background`]）で行う
+//! - 取得できた PR を、スナップショットとして保存する（[`SnapshotWriter`]。#160）
 //! - 並べ替えの変更を共有の設定（[`SharedSettings`]）に保存し、設定の変更（アカウント・リポジトリ・
 //!   更新の間隔。設定の画面での変更を含む）を [`SharedSettings::subscribe`] で受けて一覧に反映する
 //! - トークンの更新は設定の画面と同じ処理（`settings_screen::fetch_account` で確かめ、
@@ -38,6 +39,7 @@ use crate::settings_screen::{
     FetchedAccount, apply_token_update, client_unavailable, fetch_account, show_notice,
 };
 use crate::shared_settings::SharedSettings;
+use crate::snapshot_store::SnapshotWriter;
 use crate::{
     AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PullRequests, RelativeKind,
     RelativeTimeData, ReviewStatusKind, ReviewerData, UpdateColor, UserData,
@@ -63,6 +65,8 @@ pub struct PullRequestsView {
     /// 作れなかったときは `None`（取得しようとするとエラーを出す）
     client: Option<GitHubClient>,
     background: Background,
+    /// 取得した PR のスナップショットの保存（#160）
+    snapshots: SnapshotWriter,
     rows: Rc<VecModel<ListRowData>>,
     shown_rows: RefCell<Vec<ListRow>>,
     dialog: RefCell<TokenDialog>,
@@ -87,6 +91,7 @@ pub fn install(
     settings: Rc<SharedSettings>,
     credentials: Arc<dyn CredentialStore>,
     background: Background,
+    snapshots: SnapshotWriter,
 ) {
     let client = GitHubClient::new()
         .inspect_err(|error| tracing::error!("Failed to create the GitHub client: {error:?}"))
@@ -101,6 +106,7 @@ pub fn install(
         credentials,
         client,
         background,
+        snapshots,
         rows,
         shown_rows: RefCell::new(Vec::new()),
         dialog: RefCell::new(TokenDialog::default()),
@@ -221,6 +227,7 @@ impl PullRequestsView {
             return;
         };
         let credentials = Arc::clone(&self.credentials);
+        let snapshots = self.snapshots.clone();
         self.background.run(
             async move {
                 let requests: Vec<_> = accounts
@@ -252,6 +259,16 @@ impl PullRequestsView {
                     .into_iter()
                     .map(|fetched| (fetched.account_id, fetched.result))
                     .collect();
+                // 取れたアカウントの PR のスナップショットを保存する（待たない。失敗はログだけ）
+                let fetched_pull_requests: Vec<_> = ordered
+                    .iter()
+                    .filter_map(|(_, result)| result.as_ref().ok())
+                    .flatten()
+                    .cloned()
+                    .collect();
+                if !fetched_pull_requests.is_empty() {
+                    snapshots.save(fetched_pull_requests, clock().0);
+                }
                 ordered.extend(results);
                 ordered
             },

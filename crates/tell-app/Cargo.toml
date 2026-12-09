@@ -40,6 +40,9 @@ tracing-subscriber.workspace = true
 chrono.workspace = true
 # 登録したアカウントの ID
 uuid.workspace = true
+# 取得した PR のスナップショットの保存（#160）
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
 # アプリ内アップデート（#219）。velopack のフィーチャーのときだけ入れる
 velopack = { workspace = true, optional = true }
 

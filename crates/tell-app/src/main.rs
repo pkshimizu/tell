@@ -37,6 +37,7 @@ mod settings_screen;
 #[allow(dead_code)]
 mod settings_store;
 mod shared_settings;
+mod snapshot_store;
 mod store;
 mod system;
 #[cfg(test)]
@@ -60,6 +61,7 @@ use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 use crate::background::{BackgroundRuntime, SlintDispatcher};
 use crate::credentials::KeyringStore;
 use crate::shared_settings::SharedSettings;
+use crate::snapshot_store::SnapshotWriter;
 use crate::store::Store;
 use crate::window_state::WindowTracker;
 
@@ -163,11 +165,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(KeyringStore),
         runtime.handle(),
     );
+    // 取得した PR のスナップショット（#160）。設定フォルダの SQLite に、専用のスレッドで書き込む
+    let snapshots = SnapshotWriter::start(
+        dirs.as_ref()
+            .map(|dirs| dirs.config.join(snapshot_store::FILE_NAME)),
+    );
     pull_requests::install(
         &ui,
         Rc::clone(&shared_settings),
         Arc::new(KeyringStore),
         runtime.handle(),
+        snapshots,
     );
 
     // ウィンドウの位置とサイズ（settings.json の window）
