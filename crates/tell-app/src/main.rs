@@ -3,7 +3,8 @@
 //! 画面の骨組み（#217）: メインウィンドウ、サイドバーと画面の切り替え、テーマ、共通の部品、
 //! 別スレッドの処理と画面のつなぎ込み。その上に、PR の一覧（#218、pull_requests.rs）と設定の画面
 //! （#220）、アプリ内アップデートと Debug Store ビューア（#219、updater.rs・debug_store.rs）、
-//! 設定の画面の AI の API キー（#159、ai_settings.rs）を足している。
+//! 設定の画面の AI の API キー（#159、ai_settings.rs）と、画面の言語の切り替え（#132、language.rs）を
+//! 足している。
 //!
 //! 設定（`settings.json`）は起動のときに読み込み、[`SharedSettings`] にまとめて持つ。設定を変える
 //! 画面は、どれもそこを通して保存する。
@@ -28,6 +29,7 @@ mod credentials;
 mod debug_store;
 #[allow(dead_code)]
 mod github_client;
+mod language;
 mod logging;
 #[allow(dead_code)]
 mod migration;
@@ -45,6 +47,8 @@ mod test_logs;
 #[cfg(test)]
 mod test_server;
 mod theme;
+#[cfg(test)]
+mod translations;
 #[cfg(test)]
 mod ui_rules;
 mod updater;
@@ -130,6 +134,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_version(env!("CARGO_PKG_VERSION").into());
     // macOS ではシステムのメニューバーに出す。Windows では出さない（Electron 版の autoHideMenuBar と同じ）
     app.set_show_menu_bar(cfg!(target_os = "macos"));
+    // 画面の言語（#132）。settings.json の language（System なら OS の言語）を当てる
+    language::install(&ui, &shared_settings);
 
     // 画面の状態。テーマは settings.json から読む。更新するかどうかは、ここで決める（updater.rs）
     let debug_enabled = cfg!(debug_assertions);

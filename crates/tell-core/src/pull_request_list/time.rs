@@ -7,6 +7,8 @@
 /// 時刻（UNIX 時間のミリ秒）。
 pub type Timestamp = i64;
 
+use crate::language::Language;
+
 const SECOND: i64 = 1000;
 const MINUTE: i64 = 60 * SECOND;
 const HOUR: i64 = 60 * MINUTE;
@@ -174,20 +176,40 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
-/// 日時の書式 `YYYY/MM/DD HH:mm:ss`（Electron 版の `formatDateTime`）。
+/// 英語の日時の書式で使う月の名前。
+const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// 日時の書式。言語ごとに次の形にする（時刻はどちらも 24 時間）。
+///
+/// - 日本語: `YYYY/MM/DD HH:mm:ss`（Electron 版の `formatDateTime`）
+/// - 英語: `MMM D, YYYY HH:mm:ss`（例: `Jan 2, 2026 03:04:05`）
 ///
 /// `utc_offset_seconds` は、その時刻のローカルのタイムゾーンの UTC からの差（秒。日本なら
 /// `9 * 3600`）。呼び出し側（tell-app）が OS から取って渡す。
-pub fn format_date_time(timestamp: Timestamp, utc_offset_seconds: i32) -> String {
+pub fn format_date_time(
+    timestamp: Timestamp,
+    utc_offset_seconds: i32,
+    language: Language,
+) -> String {
     let local = timestamp + i64::from(utc_offset_seconds) * SECOND;
     let (year, month, day) = civil_from_days(local.div_euclid(DAY));
     let time = local.rem_euclid(DAY);
-    format!(
-        "{year:04}/{month:02}/{day:02} {:02}:{:02}:{:02}",
+    let clock = format!(
+        "{:02}:{:02}:{:02}",
         time / HOUR,
         time % HOUR / MINUTE,
         time % MINUTE / SECOND
-    )
+    );
+    match language {
+        Language::Japanese => format!("{year:04}/{month:02}/{day:02} {clock}"),
+        Language::English => {
+            // month は 1〜12（civil_from_days が返す範囲）
+            let name = MONTH_NAMES[usize::try_from(month - 1).unwrap_or(0)];
+            format!("{name} {day}, {year:04} {clock}")
+        }
+    }
 }
 
 /// 更新時刻の色の区分（Electron 版の `getUpdateTimeColor`）。
@@ -477,23 +499,44 @@ mod tests {
 
     #[test]
     fn formats_date_time_in_local_time() {
+        let ja = |timestamp, offset| format_date_time(timestamp, offset, Language::Japanese);
         let timestamp = at("2026-01-02T03:04:05.678Z");
-        assert_eq!(format_date_time(timestamp, 0), "2026/01/02 03:04:05");
-        assert_eq!(format_date_time(timestamp, 9 * 3600), "2026/01/02 12:04:05");
+        assert_eq!(ja(timestamp, 0), "2026/01/02 03:04:05");
+        assert_eq!(ja(timestamp, 9 * 3600), "2026/01/02 12:04:05");
         // 日付をまたぐ
+        assert_eq!(ja(at("2026-01-01T00:30:00Z"), -3600), "2025/12/31 23:30:00");
         assert_eq!(
-            format_date_time(at("2026-01-01T00:30:00Z"), -3600),
-            "2025/12/31 23:30:00"
-        );
-        assert_eq!(
-            format_date_time(at("2025-12-31T20:00:00Z"), 9 * 3600),
+            ja(at("2025-12-31T20:00:00Z"), 9 * 3600),
             "2026/01/01 05:00:00"
         );
+        assert_eq!(ja(at("2024-02-29T23:59:59Z"), 0), "2024/02/29 23:59:59");
+        assert_eq!(ja(-1000, 0), "1969/12/31 23:59:59");
+    }
+
+    #[test]
+    fn formats_date_time_in_english() {
+        let en = |timestamp, offset| format_date_time(timestamp, offset, Language::English);
+        let timestamp = at("2026-01-02T03:04:05.678Z");
+        assert_eq!(en(timestamp, 0), "Jan 2, 2026 03:04:05");
+        assert_eq!(en(timestamp, 9 * 3600), "Jan 2, 2026 12:04:05");
+        // 日付と年をまたぐ
         assert_eq!(
-            format_date_time(at("2024-02-29T23:59:59Z"), 0),
-            "2024/02/29 23:59:59"
+            en(at("2026-01-01T00:30:00Z"), -3600),
+            "Dec 31, 2025 23:30:00"
         );
-        assert_eq!(format_date_time(-1000, 0), "1969/12/31 23:59:59");
+        assert_eq!(en(at("2024-02-29T23:59:59Z"), 0), "Feb 29, 2024 23:59:59");
+        assert_eq!(en(-1000, 0), "Dec 31, 1969 23:59:59");
+        // 月の名前のすべて
+        let names: Vec<String> = (1..=12)
+            .map(|month| {
+                en(at(&format!("2026-{month:02}-10T00:00:00Z")), 0)
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(names, MONTH_NAMES);
     }
 
     #[test]

@@ -5328,6 +5328,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "sys-locale",
  "tell-core",
  "tempfile",
  "tokio",
