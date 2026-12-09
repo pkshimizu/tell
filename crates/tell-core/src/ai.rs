@@ -1,7 +1,8 @@
 //! AI の API キー（#159）の設定のロジック。
 //!
 //! - どの AI の API か（[`AiProvider`]）と、`settings.json` に置く有効 / 無効（[`AiSettings`]）
-//! - キーが使えるかを確かめる問い合わせ（[`verify_request`]）と、その応答の扱い（[`classify_verification`]）
+//! - キーが使えるかを確かめる問い合わせ（[`verify_request`]）と、その応答の扱い（[`classify_verification`]・
+//!   保存するかの判断は [`decide_key`]）
 //! - 設定の画面の、キーの入力欄の状態（[`AiKeyForm`]）
 //!
 //! API キーそのものは、ここにも `settings.json` にも持たない（tell-app が OS の資格情報の保存場所に
@@ -71,13 +72,6 @@ impl AiSettings {
 pub struct AiProviderSettings {
     /// 使うか。既定は無効
     pub enabled: bool,
-}
-
-impl AiProviderSettings {
-    /// AI の機能で使えるか。有効にしていても、API キーが無ければ使わない。
-    pub fn is_active(&self, has_key: bool) -> bool {
-        self.enabled && has_key
-    }
 }
 
 /// キーを確かめる問い合わせ（モデルの一覧。料金がかからず、応答も小さい）。
@@ -162,6 +156,37 @@ pub fn classify_verification(status: u16) -> Result<(), AiKeyError> {
         429 => Err(AiKeyError::RateLimited),
         500..=599 => Err(AiKeyError::Server { status }),
         _ => Err(AiKeyError::Http { status }),
+    }
+}
+
+/// キーを確かめた結果から決めた、キーの扱い（[`decide_key`]）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyDecision {
+    /// 使えると確かめた。保存する
+    Verified,
+    /// 確かめられなかった（一時的な失敗）。保存して、確かめられなかったことを知らせる
+    Unverified(AiKeyError),
+    /// 提供元にキーを拒まれた。保存しない
+    Rejected(AiKeyError),
+}
+
+/// キーを確かめた結果から、保存するかを決める。
+///
+/// 保存しないのは、提供元がキーを拒んだとき（401 / 403）だけ。429 は認証が通ったあとに返り
+/// （OpenAI はクレジットが無いと 429 を返す）、5xx・通信の失敗・そのほかの状態はキーの正しさと
+/// 関係が無いので、保存して「確かめられなかった」と知らせる（オフラインのときなどもキーを入れられる）。
+pub fn decide_key(verified: Result<(), AiKeyError>) -> KeyDecision {
+    match verified {
+        Ok(()) => KeyDecision::Verified,
+        Err(error @ (AiKeyError::InvalidKey | AiKeyError::PermissionDenied)) => {
+            KeyDecision::Rejected(error)
+        }
+        Err(
+            error @ (AiKeyError::RateLimited
+            | AiKeyError::Server { .. }
+            | AiKeyError::Http { .. }
+            | AiKeyError::Network { .. }),
+        ) => KeyDecision::Unverified(error),
     }
 }
 
@@ -281,14 +306,6 @@ mod tests {
     }
 
     #[test]
-    fn provider_is_active_only_with_a_key() {
-        let enabled = AiProviderSettings { enabled: true };
-        assert!(enabled.is_active(true));
-        assert!(!enabled.is_active(false));
-        assert!(!AiProviderSettings::default().is_active(true));
-    }
-
-    #[test]
     fn anthropic_request_uses_the_api_key_header() {
         let request = verify_request(AiProvider::Anthropic, "sk-ant-123");
         assert_eq!(request.url, "https://api.anthropic.com/v1/models");
@@ -351,6 +368,57 @@ mod tests {
             classify_verification(302),
             Err(AiKeyError::Http { status: 302 })
         );
+    }
+
+    #[test]
+    fn verified_key_is_stored() {
+        assert_eq!(decide_key(Ok(())), KeyDecision::Verified);
+    }
+
+    #[test]
+    fn rejects_only_keys_the_provider_refused() {
+        assert_eq!(
+            decide_key(Err(AiKeyError::InvalidKey)),
+            KeyDecision::Rejected(AiKeyError::InvalidKey)
+        );
+        assert_eq!(
+            decide_key(Err(AiKeyError::PermissionDenied)),
+            KeyDecision::Rejected(AiKeyError::PermissionDenied)
+        );
+    }
+
+    #[test]
+    fn stores_keys_that_could_not_be_verified() {
+        // 状態から決めた結果も通して確かめる（429・5xx・そのほかの状態）
+        for status in [429, 500, 503, 529, 404, 302] {
+            let decision = decide_key(classify_verification(status));
+            assert!(
+                matches!(decision, KeyDecision::Unverified(_)),
+                "{status}: {decision:?}"
+            );
+        }
+        assert_eq!(
+            decide_key(Err(AiKeyError::RateLimited)),
+            KeyDecision::Unverified(AiKeyError::RateLimited)
+        );
+        // 通信の失敗（オフライン・プロキシなど）
+        let network = AiKeyError::Network {
+            detail: "timed out".into(),
+        };
+        assert_eq!(
+            decide_key(Err(network.clone())),
+            KeyDecision::Unverified(network)
+        );
+        // 401 / 403 は状態から決めても拒む
+        for status in [401, 403] {
+            assert!(
+                matches!(
+                    decide_key(classify_verification(status)),
+                    KeyDecision::Rejected(_)
+                ),
+                "{status}"
+            );
+        }
     }
 
     #[test]

@@ -2,9 +2,9 @@
 //!
 //! 画面の `AiSettingsState`（ui/screens/settings/settings-state.slint）のコールバックを受ける。
 //!
-//! - 保存: キーを各社の API で確かめ（別スレッド）、使えたら OS の資格情報の保存場所に置く
-//!   （service は [`ai_service`]）。キーは `settings.json` にもログにも出さない
-//! - 削除: 資格情報の保存場所から消す
+//! - 保存: キーを各社の API で確かめ（別スレッド）、拒まれなければ（401 / 403 でなければ）OS の
+//!   資格情報の保存場所に置く（service は [`ai_service`]）。キーは `settings.json` にもログにも出さない
+//! - 削除: 資格情報の保存場所から消し、その提供元を無効にする
 //! - 有効 / 無効: `settings.json` の `ai` に [`SharedSettings`] を通して保存する
 //!
 //! 結果はトーストで知らせる（文言は画面の側で作る）。
@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use slint::ComponentHandle;
-use tell_core::ai::{AiKeyError, AiKeyForm, AiProvider, SaveStart};
+use tell_core::ai::{AiKeyError, AiKeyForm, AiProvider, KeyDecision, SaveStart, decide_key};
 use tell_core::settings::Settings;
 use tell_core::settings_screen::SettingsNotice;
 
@@ -53,30 +53,45 @@ pub fn active_key(
     }
 }
 
-/// キーを確かめた結果を受け取り、使えたら資格情報の保存場所に置く。使えなければ置かない（前のキーが
-/// あれば残る）。
+/// キーを確かめた結果を受け取り、資格情報の保存場所に置く。提供元に拒まれた（401 / 403）ときだけ
+/// 置かない（前のキーがあれば残る）。一時的な失敗で確かめられなかったときは置いて、そのことを知らせる
+/// （判断は [`decide_key`]）。
 pub fn finish_verification(
     credentials: &dyn CredentialStore,
     provider: AiProvider,
     key: &Secret,
     verified: Result<(), AiKeyError>,
 ) -> Result<SettingsNotice, SettingsNotice> {
-    verified.map_err(|error| SettingsNotice::AiKeyRejected { provider, error })?;
+    let notice = match decide_key(verified) {
+        KeyDecision::Verified => SettingsNotice::AiKeySaved { provider },
+        KeyDecision::Unverified(error) => SettingsNotice::AiKeySavedUnverified { provider, error },
+        KeyDecision::Rejected(error) => {
+            return Err(SettingsNotice::AiKeyRejected { provider, error });
+        }
+    };
     credentials
         .set(ai_service(provider), AI_ACCOUNT, key)
         .map_err(|error| credential_failed(&error))?;
-    Ok(SettingsNotice::AiKeySaved { provider })
+    Ok(notice)
 }
 
-/// キーを消す。
+/// キーを消し、その提供元を無効にする（`settings.json` の `enabled` も `false` にそろえ、次にキーを
+/// 保存しても勝手に有効に戻らないようにする）。
+///
+/// `Err` はキーを消せなかったとき（設定も変えない）。`Ok` はキーを消せたときで、中は出す知らせ
+/// （無効にした設定を保存できなければ [`SettingsNotice::SettingsNotSaved`]）。
 pub fn delete_key(
+    shared: &SharedSettings,
     credentials: &dyn CredentialStore,
     provider: AiProvider,
 ) -> Result<SettingsNotice, SettingsNotice> {
     credentials
         .delete(ai_service(provider), AI_ACCOUNT)
         .map_err(|error| credential_failed(&error))?;
-    Ok(SettingsNotice::AiKeyDeleted { provider })
+    Ok(match set_enabled(shared, provider, false) {
+        Ok(()) => SettingsNotice::AiKeyDeleted { provider },
+        Err(notice) => notice,
+    })
 }
 
 /// 有効 / 無効を保存する。
@@ -218,14 +233,14 @@ impl AiSettingsScreen {
             SaveStart::Busy => return,
         };
         let Some(verifier) = self.verifier.clone() else {
-            self.forms.borrow_mut().get_mut(provider).finish_save(false);
-            self.sync_provider(provider);
-            self.notify(&SettingsNotice::AiKeyRejected {
+            // 通信の失敗と同じ扱い（保存して、確かめられなかったと知らせる）
+            self.finish_save(
                 provider,
-                error: AiKeyError::Network {
+                &key,
+                Err(AiKeyError::Network {
                     detail: "the HTTP client is not available".to_owned(),
-                },
-            });
+                }),
+            );
             return;
         };
         self.sync_provider(provider);
@@ -256,7 +271,7 @@ impl AiSettingsScreen {
         if !self.forms.borrow().get(provider).can_delete() {
             return;
         }
-        let result = delete_key(self.credentials.as_ref(), provider);
+        let result = delete_key(&self.shared, self.credentials.as_ref(), provider);
         if result.is_ok() {
             self.forms.borrow_mut().get_mut(provider).deleted();
             self.sync_provider(provider);
@@ -320,7 +335,7 @@ fn view_of(form: AiKeyForm, enabled: bool) -> AiProviderView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credentials::MemoryStore;
+    use crate::credentials::{CredentialError, MemoryStore};
     use crate::settings_store::SettingsStore;
 
     fn stored(credentials: &MemoryStore, provider: AiProvider) -> Option<String> {
@@ -423,13 +438,72 @@ mod tests {
     }
 
     #[test]
+    fn stores_a_key_that_could_not_be_verified() {
+        let credentials = MemoryStore::default();
+        for error in [
+            AiKeyError::RateLimited,
+            AiKeyError::Server { status: 529 },
+            AiKeyError::Http { status: 404 },
+            AiKeyError::Network {
+                detail: "timed out".into(),
+            },
+        ] {
+            let notice = finish_verification(
+                &credentials,
+                AiProvider::OpenAi,
+                &Secret::new("sk-unverified"),
+                Err(error.clone()),
+            )
+            .unwrap();
+            assert_eq!(
+                notice,
+                SettingsNotice::AiKeySavedUnverified {
+                    provider: AiProvider::OpenAi,
+                    error
+                }
+            );
+            assert_eq!(
+                stored(&credentials, AiProvider::OpenAi).as_deref(),
+                Some("sk-unverified")
+            );
+            delete_key(
+                &SharedSettings::new(Settings::default(), None),
+                &credentials,
+                AiProvider::OpenAi,
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn does_not_store_a_key_without_permission() {
+        let credentials = MemoryStore::default();
+        let error = finish_verification(
+            &credentials,
+            AiProvider::Anthropic,
+            &Secret::new("sk-ant"),
+            Err(AiKeyError::PermissionDenied),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            SettingsNotice::AiKeyRejected {
+                provider: AiProvider::Anthropic,
+                error: AiKeyError::PermissionDenied
+            }
+        );
+        assert_eq!(stored(&credentials, AiProvider::Anthropic), None);
+    }
+
+    #[test]
     fn deletes_only_the_provider_key() {
         let credentials = MemoryStore::default();
+        let shared = SharedSettings::new(Settings::default(), None);
         for provider in AiProvider::ALL {
             finish_verification(&credentials, provider, &Secret::new("sk"), Ok(())).unwrap();
         }
         assert_eq!(
-            delete_key(&credentials, AiProvider::OpenAi),
+            delete_key(&shared, &credentials, AiProvider::OpenAi),
             Ok(SettingsNotice::AiKeyDeleted {
                 provider: AiProvider::OpenAi
             })
@@ -437,7 +511,91 @@ mod tests {
         assert_eq!(has_key(&credentials, AiProvider::OpenAi), Ok(false));
         assert_eq!(has_key(&credentials, AiProvider::Anthropic), Ok(true));
         // 無いものを消しても成功
-        assert!(delete_key(&credentials, AiProvider::OpenAi).is_ok());
+        assert!(delete_key(&shared, &credentials, AiProvider::OpenAi).is_ok());
+    }
+
+    #[test]
+    fn deleting_the_key_disables_the_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = MemoryStore::default();
+        let shared = SharedSettings::new(Settings::default(), Some(SettingsStore::new(dir.path())));
+        for provider in AiProvider::ALL {
+            finish_verification(&credentials, provider, &Secret::new("sk"), Ok(())).unwrap();
+            set_enabled(&shared, provider, true).unwrap();
+        }
+
+        assert_eq!(
+            delete_key(&shared, &credentials, AiProvider::Anthropic),
+            Ok(SettingsNotice::AiKeyDeleted {
+                provider: AiProvider::Anthropic
+            })
+        );
+        let saved = SettingsStore::new(dir.path()).load().0;
+        assert!(!saved.ai.anthropic.enabled);
+        // ほかの提供元はそのまま
+        assert!(saved.ai.openai.enabled);
+
+        // キーを保存し直しても、勝手に有効に戻らない
+        finish_verification(
+            &credentials,
+            AiProvider::Anthropic,
+            &Secret::new("sk-new"),
+            Ok(()),
+        )
+        .unwrap();
+        assert!(!shared.get().ai.anthropic.enabled);
+        assert!(!SettingsStore::new(dir.path()).load().0.ai.anthropic.enabled);
+    }
+
+    #[test]
+    fn reports_disabling_that_cannot_be_saved_after_deleting() {
+        let credentials = MemoryStore::default();
+        // 設定フォルダが分からず、保存しない
+        let shared = SharedSettings::new(Settings::default(), None);
+        finish_verification(&credentials, AiProvider::OpenAi, &Secret::new("sk"), Ok(())).unwrap();
+        let _ = set_enabled(&shared, AiProvider::OpenAi, true);
+        assert_eq!(
+            delete_key(&shared, &credentials, AiProvider::OpenAi),
+            Ok(SettingsNotice::SettingsNotSaved {
+                detail: String::new()
+            })
+        );
+        // キーは消え、メモリの上では無効になる
+        assert_eq!(has_key(&credentials, AiProvider::OpenAi), Ok(false));
+        assert!(!shared.get().ai.openai.enabled);
+    }
+
+    /// 消すのに失敗する資格情報の保存場所。
+    struct FailingDelete;
+
+    impl CredentialStore for FailingDelete {
+        fn get(&self, _: &str, _: &str) -> Result<Option<Secret>, CredentialError> {
+            Ok(Some(Secret::new("sk")))
+        }
+        fn set(&self, _: &str, _: &str, _: &Secret) -> Result<(), CredentialError> {
+            Ok(())
+        }
+        fn delete(&self, service: &str, account: &str) -> Result<(), CredentialError> {
+            Err(CredentialError {
+                service: service.to_owned(),
+                account: account.to_owned(),
+                detail: "failed on purpose".to_owned(),
+            })
+        }
+    }
+
+    #[test]
+    fn keeps_settings_when_the_key_cannot_be_deleted() {
+        let credentials = FailingDelete;
+        let mut initial = Settings::default();
+        initial.ai.anthropic.enabled = true;
+        let shared = SharedSettings::new(initial, None);
+        let error = delete_key(&shared, &credentials, AiProvider::Anthropic).unwrap_err();
+        assert!(
+            matches!(error, SettingsNotice::CredentialFailed { .. }),
+            "{error:?}"
+        );
+        assert!(shared.get().ai.anthropic.enabled);
     }
 
     #[test]

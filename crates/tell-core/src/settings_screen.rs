@@ -41,7 +41,12 @@ pub enum SettingsNotice {
     AiKeySaved { provider: AiProvider },
     /// AI の API キーを消した
     AiKeyDeleted { provider: AiProvider },
-    /// AI の API キーを確かめられなかった（保存しない）
+    /// AI の API キーを保存したが、一時的な失敗（429・5xx・通信の失敗など）で確かめられなかった
+    AiKeySavedUnverified {
+        provider: AiProvider,
+        error: AiKeyError,
+    },
+    /// AI の API キーを提供元に拒まれた（401 / 403。保存しない）
     AiKeyRejected {
         provider: AiProvider,
         error: AiKeyError,
@@ -489,6 +494,14 @@ mod tests {
             !SettingsNotice::AiKeyRejected {
                 provider: AiProvider::OpenAi,
                 error: AiKeyError::InvalidKey
+            }
+            .is_success()
+        );
+        // 保存はしたが確かめられなかった（警告。ログに残す）
+        assert!(
+            !SettingsNotice::AiKeySavedUnverified {
+                provider: AiProvider::OpenAi,
+                error: AiKeyError::RateLimited
             }
             .is_success()
         );

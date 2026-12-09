@@ -53,6 +53,8 @@ export enum ToastKind {
     settings-not-saved,
     // 設定の画面の AI（#159）。value は提供元の名前（Anthropic / OpenAI）
     ai-key-saved,
+    // 保存したが、一時的な失敗で確かめられなかった。detail は失敗の説明
+    ai-key-saved-unverified,
     ai-key-deleted,
     ai-key-invalid,
     ai-key-permission-denied,
@@ -153,6 +155,9 @@ export global Messages {
         if kind == ToastKind.ai-key-saved {
             return @tr("{} API key saved", value);
         }
+        if kind == ToastKind.ai-key-saved-unverified {
+            return @tr("{} API key saved, but it could not be verified: {}", value, detail);
+        }
         if kind == ToastKind.ai-key-deleted {
             return @tr("{} API key deleted", value);
         }
@@ -183,6 +188,9 @@ export global Messages {
     public pure function toast-severity(kind: ToastKind) -> ToastSeverity {
         if kind == ToastKind.copied || kind == ToastKind.account-registered || kind == ToastKind.token-updated || kind == ToastKind.account-deleted || kind == ToastKind.ai-key-saved || kind == ToastKind.ai-key-deleted {
             return ToastSeverity.success;
+        }
+        if kind == ToastKind.ai-key-saved-unverified {
+            return ToastSeverity.warning;
         }
         return ToastSeverity.error;
     }

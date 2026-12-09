@@ -774,6 +774,22 @@ fn toast_of(
         SettingsNotice::AiKeySaved { provider } => {
             (ToastKind::AiKeySaved, provider.name().to_owned(), none())
         }
+        SettingsNotice::AiKeySavedUnverified { provider, error } => {
+            let detail = match error {
+                AiKeyError::InvalidKey => "HTTP 401".to_owned(),
+                AiKeyError::PermissionDenied => "HTTP 403".to_owned(),
+                AiKeyError::RateLimited => "HTTP 429".to_owned(),
+                AiKeyError::Server { status } | AiKeyError::Http { status } => {
+                    format!("HTTP {status}")
+                }
+                AiKeyError::Network { detail } => detail.clone(),
+            };
+            (
+                ToastKind::AiKeySavedUnverified,
+                provider.name().to_owned(),
+                detail,
+            )
+        }
         SettingsNotice::AiKeyDeleted { provider } => {
             (ToastKind::AiKeyDeleted, provider.name().to_owned(), none())
         }
@@ -1164,6 +1180,34 @@ mod tests {
                 no_time
             ),
             (ToastKind::AiFailed, anthropic(), "timed out".into())
+        );
+
+        // 保存したが確かめられなかった
+        let unverified = |error| SettingsNotice::AiKeySavedUnverified {
+            provider: AiProvider::OpenAi,
+            error,
+        };
+        assert_eq!(
+            toast_of(&unverified(AiKeyError::RateLimited), no_time),
+            (
+                ToastKind::AiKeySavedUnverified,
+                "OpenAI".into(),
+                "HTTP 429".into()
+            )
+        );
+        assert_eq!(
+            toast_of(&unverified(AiKeyError::Server { status: 503 }), no_time).2,
+            "HTTP 503"
+        );
+        assert_eq!(
+            toast_of(
+                &unverified(AiKeyError::Network {
+                    detail: "offline".into()
+                }),
+                no_time
+            )
+            .2,
+            "offline"
         );
     }
 
