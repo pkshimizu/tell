@@ -19,6 +19,7 @@
               updatedAt
               baseRefName
               headRefName
+              isDraft
 
               author {
                 login
@@ -110,6 +111,7 @@
               updatedAt
               baseRefName
               headRefName
+              isDraft
 
               author {
                 login

@@ -210,4 +210,7 @@ pub struct PullRequest {
     pub source_branch: String,
     pub target_branch: String,
     pub status_checks: Option<StatusChecks>,
+    /// Draft の PR か（#179。Electron 版には無い項目なので、無いときは `false` にする）
+    #[serde(default)]
+    pub is_draft: bool,
 }

@@ -1,5 +1,6 @@
 // PR のカード（Electron 版の pull-request-view.tsx）と、一覧の 1 行。
 // 3 列: `#番号 タイトル`・ブランチ・チェック・時刻 / 作成者・assignees / レビュアー。
+// Draft の PR は、タイトルの前に Draft のバッジを出す（#179。ツリーの子の PR も同じカードで出す）。
 import { TBox } from "../../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../../components/text.slint";
 import { TLink } from "../../components/link.slint";
@@ -9,6 +10,7 @@ import { TAvatar } from "../../components/avatar.slint";
 import { TBranchArrow } from "../../components/branch-arrow.slint";
 import { TWrapRow, TTreeRow } from "../../components/layout.slint";
 import { Actions } from "../../components/actions.slint";
+import { TBadge } from "../../components/badge.slint";
 import { Theme } from "../../theme.slint";
 import {
     ListRowData,
@@ -87,6 +89,13 @@ export component PullRequestCard inherits TBox {
             HorizontalLayout {
                 spacing: 4px;
                 alignment: start;
+                if root.item.is-draft: VerticalLayout {
+                    alignment: center;
+                    TBadge {
+                        text: @tr("Draft");
+                    }
+                }
+
                 TLink {
                     min-width: 0px;
                     text: "#\{root.item.number} \{root.item.title}";
