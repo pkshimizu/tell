@@ -261,6 +261,12 @@ the tag, the GitHub Release and the uploads are created automatically.
   `ASC_API_ISSUER_ID` / `ASC_API_KEY` (App Store Connect API key, `.p8` in base64) and
   `ASC_APP_APPLE_ID` (the app's numeric Apple ID). The certificates and the profile expire on
   2027-12-02. The App Store Connect secrets are not needed for a `dry_run`.
+- When certificates share one private key (created from the same CSR), Keychain Access exports the
+  key once per certificate, and `security import` in the Release workflow then drops the second
+  certificate (for `MAS_CSC_LINK`, the Mac Installer Distribution one, failing with "has no Mac
+  Installer Distribution certificate"). Rebuild such a `.p12` with one key and both certificates
+  (`/usr/bin/openssl pkcs12 -export -inkey key.pem -in distribution.pem -certfile installer.pem`).
+  Use `/usr/bin/openssl` (LibreSSL): its output can be read by `security import`.
 
 ### Release Steps
 
