@@ -116,6 +116,8 @@ struct PullRequestNode {
     #[serde(default)]
     head_ref_name: Option<String>,
     #[serde(default)]
+    is_draft: Option<bool>,
+    #[serde(default)]
     author: Option<ActorNode>,
     #[serde(default)]
     assignees: Option<Connection<ActorNode>>,
@@ -239,6 +241,8 @@ fn convert_pull_request(repo: &RepositoryNode, pr: &PullRequestNode) -> PullRequ
         source_branch: text(&pr.head_ref_name),
         target_branch: text(&pr.base_ref_name),
         status_checks: status_checks(pr),
+        // 欠けている（null を含む）ときは Draft ではないとみなす
+        is_draft: pr.is_draft.unwrap_or(false),
     }
 }
 
@@ -642,6 +646,14 @@ mod tests {
             }
         );
         assert!(no_author.assignees.is_empty());
+    }
+
+    #[test]
+    fn is_draft_is_read_and_defaults_to_false() {
+        assert!(single_pr(json!({ "id": "PR_1", "isDraft": true })).is_draft);
+        assert!(!single_pr(json!({ "id": "PR_1", "isDraft": false })).is_draft);
+        assert!(!single_pr(json!({ "id": "PR_1" })).is_draft);
+        assert!(!single_pr(json!({ "id": "PR_1", "isDraft": null })).is_draft);
     }
 
     #[test]

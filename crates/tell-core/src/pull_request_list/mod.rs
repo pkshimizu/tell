@@ -60,6 +60,7 @@ pub(crate) mod test_support {
             source_branch: source_branch.to_owned(),
             target_branch: target_branch.to_owned(),
             status_checks: None,
+            is_draft: false,
         }
     }
 

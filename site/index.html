@@ -172,7 +172,7 @@
         </div>
       </section>
 
-      <!-- スクリーンショットは仮（Electron 版のもの）。#222 のあとに Rust 版のものへ差し替える。 -->
+      <!-- スクリーンショットは仮（Electron 版のもの）。Rust 版のものへの差し替えは #263（人が行う）。 -->
       <section id="screenshots" class="section alt">
         <div class="container">
           <h2>
@@ -219,11 +219,10 @@
                 <span data-lang="en">Install and update through the App Store.</span>
                 <span data-lang="ja">App Store からインストール・更新します。</span>
               </p>
-              <!-- 仮のリンク: App Store Connect の Apple ID が決まったら https://apps.apple.com/app/id{Apple ID} に差し替える（#180）。 -->
-              <a class="button primary" href="https://apps.apple.com/">
-                <span data-lang="en">Mac App Store</span
-                ><span data-lang="ja">Mac App Store で入手</span>
-              </a>
+              <!-- 公開されたら https://apps.apple.com/app/id6841846880 に差し替える（#184）。 -->
+              <span class="button disabled" aria-disabled="true">
+                <span data-lang="en">Coming soon</span><span data-lang="ja">近日公開</span>
+              </span>
             </div>
             <div class="download-card">
               <h3>macOS</h3>
@@ -231,8 +230,27 @@
                 <span data-lang="en">Installer (<code>.pkg</code>) from GitHub Releases.</span>
                 <span data-lang="ja">GitHub Releases のインストーラー（<code>.pkg</code>）。</span>
               </p>
-              <!-- GitHub Releases の最新版。#222 のあとに Rust 版の .pkg を指すか確かめる。 -->
-              <a class="button primary" href="https://github.com/pkshimizu/tell/releases/latest">
+              <p class="download-alt">
+                <span data-lang="en"
+                  >Or the portable version (<a
+                    href="https://github.com/pkshimizu/tell/releases/latest/download/tell-osx-Portable.zip"
+                    ><code>tell-osx-Portable.zip</code></a
+                  >): unzip it and move <code>tell.app</code> to Applications. No administrator
+                  password needed.</span
+                >
+                <span data-lang="ja"
+                  >ポータブル版（<a
+                    href="https://github.com/pkshimizu/tell/releases/latest/download/tell-osx-Portable.zip"
+                    ><code>tell-osx-Portable.zip</code></a
+                  >）もあります。展開して
+                  <code>tell.app</code>
+                  を「アプリケーション」へ移します。管理者のパスワードは要りません。</span
+                >
+              </p>
+              <a
+                class="button primary"
+                href="https://github.com/pkshimizu/tell/releases/latest/download/tell-osx-Setup.pkg"
+              >
                 <span data-lang="en">Download for macOS</span
                 ><span data-lang="ja">macOS 版をダウンロード</span>
               </a>
@@ -245,8 +263,10 @@
                   >GitHub Releases のインストーラー（<code>Setup.exe</code>）。</span
                 >
               </p>
-              <!-- GitHub Releases の最新版。#222 のあとに Rust 版の Setup.exe を指すか確かめる。 -->
-              <a class="button primary" href="https://github.com/pkshimizu/tell/releases/latest">
+              <a
+                class="button primary"
+                href="https://github.com/pkshimizu/tell/releases/latest/download/tell-win-Setup.exe"
+              >
                 <span data-lang="en">Download for Windows</span
                 ><span data-lang="ja">Windows 版をダウンロード</span>
               </a>
@@ -270,6 +290,19 @@
               <span data-lang="ja">GitHub のアカウントと Personal Access Token</span>
             </li>
           </ul>
+
+          <!-- Slint のライセンス（Royalty-free 2.0 の 2 条 (b)）の表示 -->
+          <p class="made-with">
+            <a href="https://slint.dev">
+              <img
+                src="images/MadeWithSlint-logo-whitebg.png"
+                alt="Made with Slint"
+                width="105"
+                height="48"
+                loading="lazy"
+              />
+            </a>
+          </p>
         </div>
       </section>
 
