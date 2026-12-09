@@ -28,6 +28,8 @@ tokio.workspace = true
 reqwest.workspace = true
 futures-util.workspace = true
 image.workspace = true
+# 言語の設定が System のときに、OS の言語を読む（#132）
+sys-locale.workspace = true
 # 外部リンクを既定のブラウザで開く
 open.workspace = true
 # クリップボードへのコピー

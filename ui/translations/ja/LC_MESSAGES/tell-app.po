@@ -1,0 +1,704 @@
+# tell の画面の文言の日本語の訳（#132）。更新の手順は CONTRIBUTING.md の「翻訳」。
+msgid ""
+msgstr ""
+"Project-Id-Version: tell\n"
+"POT-Creation-Date: 2026-12-09 23:22+0000\n"
+"PO-Revision-Date: 2026-12-10 00:00+0900\n"
+"Last-Translator: tell contributors\n"
+"Language-Team: Japanese\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgctxt "Messages"
+msgid "Copied to clipboard"
+msgstr "クリップボードにコピーしました"
+
+msgctxt "Messages"
+msgid "Failed to copy to clipboard: {}"
+msgstr "クリップボードにコピーできませんでした: {}"
+
+msgctxt "Messages"
+msgid "Successfully registered GitHub account: {} ({})"
+msgstr "GitHub アカウントを登録しました: {} ({})"
+
+msgctxt "Messages"
+msgid "No name"
+msgstr "名前なし"
+
+msgctxt "Messages"
+msgid "Token updated for {}"
+msgstr "{} のトークンを更新しました"
+
+msgctxt "Messages"
+msgid "Account {} has been deleted"
+msgstr "アカウント {} を削除しました"
+
+msgctxt "Messages"
+msgid ""
+"GitHub account '{}' is already registered. Please use a different account or "
+"update the existing one."
+msgstr ""
+"GitHub アカウント「{}」はすでに登録されています。別のアカウントを使うか、登録"
+"済みのアカウントのトークンを更新してください。"
+
+msgctxt "Messages"
+msgid "Token belongs to a different account '{}'. Expected '{}'."
+msgstr ""
+"このトークンは別のアカウント「{}」のものです。「{}」のトークンを入力してくだ"
+"さい。"
+
+msgctxt "Messages"
+msgid "GitHub account with id '{}' not found"
+msgstr "ID が「{}」の GitHub アカウントが見つかりません"
+
+msgctxt "Messages"
+msgid "Authentication failed. Please check your GitHub token in settings."
+msgstr "認証に失敗しました。設定で GitHub のトークンを確認してください。"
+
+msgctxt "Messages"
+msgid "GitHub API rate limit exceeded. Please try again later."
+msgstr ""
+"GitHub API のレート制限を超えました。しばらくしてからもう一度お試しください。"
+
+msgctxt "Messages"
+msgid "GitHub API rate limit exceeded. Please wait until {} to continue."
+msgstr "GitHub API のレート制限を超えました。{} まで待ってから続けてください。"
+
+msgctxt "Messages"
+msgid "Permission denied: {}"
+msgstr "権限がありません: {}"
+
+msgctxt "Messages"
+msgid "Resource not found. Please check your repository settings."
+msgstr "見つかりません。リポジトリの設定を確認してください。"
+
+msgctxt "Messages"
+msgid "GitHub server error. Please try again later."
+msgstr ""
+"GitHub のサーバーでエラーが起きました。しばらくしてからもう一度お試しくださ"
+"い。"
+
+msgctxt "Messages"
+msgid "GitHub API request failed: {}"
+msgstr "GitHub API へのリクエストに失敗しました: {}"
+
+msgctxt "Messages"
+msgid "Failed to access the credential store: {}"
+msgstr "資格情報の保存場所にアクセスできませんでした: {}"
+
+msgctxt "Messages"
+msgid ""
+"Settings could not be saved, so this change will be lost when tell restarts."
+msgstr "設定を保存できなかったため、この変更は tell を再起動すると失われます。"
+
+msgctxt "Messages"
+msgid "Failed to save settings: {}"
+msgstr "設定を保存できませんでした: {}"
+
+msgctxt "Messages"
+msgid "{} API key saved"
+msgstr "{} の API キーを保存しました"
+
+msgctxt "Messages"
+msgid "{} API key saved, but it could not be verified: {}"
+msgstr "{} の API キーを保存しましたが、確認できませんでした: {}"
+
+msgctxt "Messages"
+msgid "{} API key deleted"
+msgstr "{} の API キーを削除しました"
+
+msgctxt "Messages"
+msgid "The {} API key is invalid. Please check the key."
+msgstr "{} の API キーが無効です。キーを確認してください。"
+
+msgctxt "Messages"
+msgid "The {} API key does not have permission to use the API."
+msgstr "{} の API キーに、API を使う権限がありません。"
+
+msgctxt "Messages"
+msgid "{} API rate limit exceeded. Please try again later."
+msgstr ""
+"{} の API のレート制限を超えました。しばらくしてからもう一度お試しください。"
+
+msgctxt "Messages"
+msgid "{} server error (HTTP {}). Please try again later."
+msgstr ""
+"{} のサーバーでエラーが起きました（HTTP {}）。しばらくしてからもう一度お試し"
+"ください。"
+
+msgctxt "Messages"
+msgid "Could not verify the {} API key: {}"
+msgstr "{} の API キーを確認できませんでした: {}"
+
+msgctxt "Messages"
+msgid "Could not install the update: {}"
+msgstr "アップデートをインストールできませんでした: {}"
+
+msgctxt "Messages"
+msgid "Failed to open the folder: {}"
+msgstr "フォルダを開けませんでした: {}"
+
+msgctxt "Messages"
+msgid "Failed to open the link: {}"
+msgstr "リンクを開けませんでした: {}"
+
+msgctxt "AppWindow"
+msgid "About tell"
+msgstr "tell について"
+
+msgctxt "AppWindow"
+msgid "Quit"
+msgstr "tell を終了"
+
+msgctxt "AppWindow"
+msgid "Edit"
+msgstr "編集"
+
+msgctxt "AppWindow"
+msgid "Undo"
+msgstr "取り消す"
+
+msgctxt "AppWindow"
+msgid "Redo"
+msgstr "やり直す"
+
+msgctxt "AppWindow"
+msgid "Cut"
+msgstr "カット"
+
+msgctxt "AppWindow"
+msgid "Copy"
+msgstr "コピー"
+
+msgctxt "AppWindow"
+msgid "Paste"
+msgstr "ペースト"
+
+msgctxt "AppWindow"
+msgid "Select All"
+msgstr "すべてを選択"
+
+msgctxt "AppWindow"
+msgid "Update"
+msgstr "アップデート"
+
+msgctxt "AppWindow"
+msgid "Home"
+msgstr "ホーム"
+
+msgctxt "AppWindow"
+msgid "Settings"
+msgstr "設定"
+
+msgctxt "AppWindow"
+msgid "Update ready"
+msgstr "アップデートの準備ができました"
+
+msgctxt "AppWindow"
+msgid ""
+"tell v{} has been downloaded. Restart now to update, or choose Later to "
+"install it when you quit tell."
+msgstr ""
+"tell v{} をダウンロードしました。今すぐ再起動してアップデートするか、「あと"
+"で」を選んで tell の終了時にインストールします。"
+
+msgctxt "AppWindow"
+msgid "Later"
+msgstr "あとで"
+
+msgctxt "AppWindow"
+msgid "Restart now"
+msgstr "今すぐ再起動"
+
+msgctxt "AppWindow"
+msgid "Version {}"
+msgstr "バージョン {}"
+
+msgctxt "AppWindow"
+msgid "Lists open pull requests from your GitHub repositories."
+msgstr "GitHub のリポジトリの Open なプルリクエストを一覧表示します。"
+
+msgctxt "AppWindow"
+msgid "Close"
+msgstr "閉じる"
+
+msgctxt "HomeScreen"
+msgid "GitHub Personal Access Token is a required field"
+msgstr "GitHub の Personal Access Token を入力してください"
+
+msgctxt "HomeScreen"
+msgid "Open Pull Requests"
+msgstr "Open なプルリクエスト"
+
+msgctxt "HomeScreen"
+msgid "(Last updated: {})"
+msgstr "（最終更新: {}）"
+
+msgctxt "HomeScreen"
+msgid "Only my PRs"
+msgstr "自分の PR だけ"
+
+msgctxt "HomeScreen"
+msgid "Created"
+msgstr "作成日時"
+
+msgctxt "HomeScreen"
+msgid "Updated"
+msgstr "更新日時"
+
+msgctxt "HomeScreen"
+msgid "Author"
+msgstr "作成者"
+
+msgctxt "HomeScreen"
+msgid "Desc"
+msgstr "降順"
+
+msgctxt "HomeScreen"
+msgid "Asc"
+msgstr "昇順"
+
+msgctxt "HomeScreen"
+msgid "Refresh"
+msgstr "更新"
+
+msgctxt "HomeScreen"
+msgid "No repositories registered"
+msgstr "リポジトリが登録されていません"
+
+msgctxt "HomeScreen"
+msgid "To view pull requests, you need to register GitHub repositories first."
+msgstr ""
+"プルリクエストを表示するには、まず GitHub のリポジトリを登録してください。"
+
+msgctxt "HomeScreen"
+msgid "How to register repositories:"
+msgstr "リポジトリの登録のしかた:"
+
+msgctxt "HomeScreen"
+msgid "1. Go to Settings > GitHub"
+msgstr "1. 設定 > GitHub を開く"
+
+msgctxt "HomeScreen"
+msgid "2. Add your GitHub account with a Personal Access Token"
+msgstr "2. Personal Access Token で GitHub アカウントを登録する"
+
+msgctxt "HomeScreen"
+msgid "3. Click \"Repositories\" button and select repositories to monitor"
+msgstr "3. 「リポジトリ」ボタンを押し、監視するリポジトリを選ぶ"
+
+msgctxt "HomeScreen"
+msgid "Go to GitHub Settings"
+msgstr "GitHub の設定を開く"
+
+msgctxt "HomeScreen"
+msgid "Loading pull requests..."
+msgstr "プルリクエストを読み込んでいます..."
+
+msgctxt "HomeScreen"
+msgid "No pull requests"
+msgstr "プルリクエストはありません"
+
+msgctxt "HomeScreen"
+msgid "Token Update Required"
+msgstr "トークンの更新が必要です"
+
+msgctxt "HomeScreen"
+msgid ""
+"Your GitHub token has expired or is invalid. Please update your token to "
+"continue."
+msgstr ""
+"GitHub のトークンの有効期限が切れたか、無効になっています。続けるには、トーク"
+"ンを更新してください。"
+
+msgctxt "HomeScreen"
+msgid "Account"
+msgstr "アカウント"
+
+msgctxt "HomeScreen"
+msgid "New Personal Access Token"
+msgstr "新しい Personal Access Token"
+
+msgctxt "HomeScreen"
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgctxt "HomeScreen"
+msgid "Update Token"
+msgstr "トークンを更新"
+
+msgctxt "PullRequestCard"
+msgid "Draft"
+msgstr "ドラフト"
+
+msgctxt "PullRequestCard"
+msgid "Copy the URL"
+msgstr "URL をコピー"
+
+msgctxt "PullRequestCard"
+msgid "{} created"
+msgstr "{}に作成"
+
+msgctxt "PullRequestCard"
+msgid "{} updated"
+msgstr "{}に更新"
+
+msgctxt "PullRequestCard"
+msgid "Created by"
+msgstr "作成者"
+
+msgctxt "PullRequestCard"
+msgid "Assignees"
+msgstr "担当者"
+
+msgctxt "PullRequestCard"
+msgid "Reviewers"
+msgstr "レビュアー"
+
+msgctxt "PullRequestTexts"
+msgid "in {}"
+msgstr "{}後"
+
+msgctxt "PullRequestTexts"
+msgid "{} ago"
+msgstr "{}前"
+
+msgctxt "PullRequestTexts"
+msgid "a few seconds"
+msgstr "数秒"
+
+msgctxt "PullRequestTexts"
+msgid "a minute"
+msgstr "1分"
+
+msgctxt "PullRequestTexts"
+msgid "{} minutes"
+msgstr "{}分"
+
+msgctxt "PullRequestTexts"
+msgid "an hour"
+msgstr "1時間"
+
+msgctxt "PullRequestTexts"
+msgid "{} hours"
+msgstr "{}時間"
+
+msgctxt "PullRequestTexts"
+msgid "a day"
+msgstr "1日"
+
+msgctxt "PullRequestTexts"
+msgid "{} days"
+msgstr "{}日"
+
+msgctxt "PullRequestTexts"
+msgid "a month"
+msgstr "1か月"
+
+msgctxt "PullRequestTexts"
+msgid "{} months"
+msgstr "{}か月"
+
+msgctxt "PullRequestTexts"
+msgid "a year"
+msgstr "1年"
+
+msgctxt "PullRequestTexts"
+msgid "{} years"
+msgstr "{}年"
+
+msgctxt "SettingsScreen"
+msgid "General"
+msgstr "一般"
+
+msgctxt "SettingsScreen"
+msgid "GitHub"
+msgstr "GitHub"
+
+msgctxt "SettingsScreen"
+msgid "AI"
+msgstr "AI"
+
+msgctxt "AiProviderCard"
+msgid "Enabled"
+msgstr "有効"
+
+msgctxt "AiProviderCard"
+msgid "API key: saved"
+msgstr "API キー: 保存済み"
+
+msgctxt "AiProviderCard"
+msgid "API key: not set"
+msgstr "API キー: 未設定"
+
+msgctxt "AiProviderCard"
+msgid "New API Key"
+msgstr "新しい API キー"
+
+msgctxt "AiProviderCard"
+msgid "API Key"
+msgstr "API キー"
+
+msgctxt "AiProviderCard"
+msgid "API key is a required field"
+msgstr "API キーを入力してください"
+
+msgctxt "AiProviderCard"
+msgid "Save"
+msgstr "保存"
+
+msgctxt "AiProviderCard"
+msgid "Delete"
+msgstr "削除"
+
+msgctxt "AiSettings"
+msgid "AI Settings"
+msgstr "AI の設定"
+
+msgctxt "AiSettings"
+msgid ""
+"API keys are checked with each provider when saved, and stored in the OS "
+"credential store."
+msgstr ""
+"API キーは、保存するときに提供元で確かめ、OS の資格情報の保存場所に保存しま"
+"す。"
+
+msgctxt "AiSettings"
+msgid "Claude (Anthropic)"
+msgstr "Claude（Anthropic）"
+
+msgctxt "AiSettings"
+msgid "ChatGPT (OpenAI)"
+msgstr "ChatGPT（OpenAI）"
+
+msgctxt "GeneralSettings"
+msgid "General"
+msgstr "一般"
+
+msgctxt "GeneralSettings"
+msgid "Theme Settings"
+msgstr "テーマの設定"
+
+msgctxt "GeneralSettings"
+msgid "Light Mode"
+msgstr "ライトモード"
+
+msgctxt "GeneralSettings"
+msgid "Dark Mode"
+msgstr "ダークモード"
+
+msgctxt "GeneralSettings"
+msgid "System"
+msgstr "システム"
+
+msgctxt "GeneralSettings"
+msgid "Use light theme with bright background"
+msgstr "明るい背景のライトテーマを使います"
+
+msgctxt "GeneralSettings"
+msgid "Use dark theme with dark background"
+msgstr "暗い背景のダークテーマを使います"
+
+msgctxt "GeneralSettings"
+msgid "Automatically switch theme based on system settings"
+msgstr "システムの設定に合わせて、テーマを自動で切り替えます"
+
+msgctxt "GeneralSettings"
+msgid "Language"
+msgstr "言語"
+
+msgctxt "GeneralSettings"
+msgid "Show tell in English"
+msgstr "tell を英語で表示します"
+
+msgctxt "GeneralSettings"
+msgid "Show tell in Japanese"
+msgstr "tell を日本語で表示します"
+
+msgctxt "GeneralSettings"
+msgid ""
+"Automatically use Japanese if the system language is Japanese, otherwise "
+"English"
+msgstr "システムの言語が日本語なら日本語、それ以外なら英語で表示します"
+
+msgctxt "GeneralSettings"
+msgid "Updates"
+msgstr "アップデート"
+
+msgctxt "GeneralSettings"
+msgid "Current version: v{}"
+msgstr "現在のバージョン: v{}"
+
+msgctxt "GeneralSettings"
+msgid "Updates are disabled in development mode."
+msgstr "開発モードではアップデートできません。"
+
+msgctxt "GeneralSettings"
+msgid "Updates are delivered through the Mac App Store."
+msgstr "アップデートは Mac App Store から配信されます。"
+
+msgctxt "GeneralSettings"
+msgid ""
+"This build does not receive updates. Install tell from GitHub Releases to "
+"get updates."
+msgstr ""
+"このビルドはアップデートを受け取りません。アップデートを受け取るには、GitHub "
+"Releases から tell をインストールしてください。"
+
+msgctxt "GeneralSettings"
+msgid "Checking for updates..."
+msgstr "アップデートを確認しています..."
+
+msgctxt "GeneralSettings"
+msgid "tell is up to date."
+msgstr "tell は最新です。"
+
+msgctxt "GeneralSettings"
+msgid "Downloading v{}... {}%"
+msgstr "v{} をダウンロードしています... {}%"
+
+msgctxt "GeneralSettings"
+msgid ""
+"v{} is ready. Restart tell to update, or it will be installed when you quit."
+msgstr ""
+"v{} の準備ができました。tell を再起動するとアップデートします。再起動しなけれ"
+"ば、終了するときにインストールします。"
+
+msgctxt "GeneralSettings"
+msgid "Could not update: {}"
+msgstr "アップデートできませんでした: {}"
+
+msgctxt "GeneralSettings"
+msgid "Updates are checked automatically."
+msgstr "アップデートは自動で確認します。"
+
+msgctxt "GeneralSettings"
+msgid "Check for updates"
+msgstr "アップデートを確認"
+
+msgctxt "GeneralSettings"
+msgid "Restart to update"
+msgstr "再起動してアップデート"
+
+msgctxt "GeneralSettings"
+msgid "Release notes"
+msgstr "リリースノート"
+
+msgctxt "GithubSettings"
+msgid "GitHub Settings"
+msgstr "GitHub の設定"
+
+msgctxt "GithubSettings"
+msgid "Pull Request Reload Interval:"
+msgstr "プルリクエストの更新の間隔:"
+
+msgctxt "GithubSettings"
+msgid "1 min"
+msgstr "1分"
+
+msgctxt "GithubSettings"
+msgid "3 min"
+msgstr "3分"
+
+msgctxt "GithubSettings"
+msgid "5 min"
+msgstr "5分"
+
+msgctxt "GithubSettings"
+msgid "10 min"
+msgstr "10分"
+
+msgctxt "GithubSettings"
+msgid "15 min"
+msgstr "15分"
+
+msgctxt "GithubSettings"
+msgid "Personal Access Token"
+msgstr "Personal Access Token"
+
+msgctxt "GithubSettings"
+msgid "GitHub Personal Access Token is a required field"
+msgstr "GitHub の Personal Access Token を入力してください"
+
+msgctxt "GithubSettings"
+msgid "Register"
+msgstr "登録"
+
+msgctxt "GithubSettings"
+msgid "Expires date"
+msgstr "有効期限"
+
+msgctxt "GithubSettings"
+msgid "No expires"
+msgstr "有効期限なし"
+
+msgctxt "GithubSettings"
+msgid "Update Token"
+msgstr "トークンを更新"
+
+msgctxt "GithubSettings"
+msgid "Repositories"
+msgstr "リポジトリ"
+
+msgctxt "GithubSettings"
+msgid "Delete"
+msgstr "削除"
+
+msgctxt "GithubSettings"
+msgid "Remove"
+msgstr "解除"
+
+msgctxt "GithubSettings"
+msgid "Update the Personal Access Token for"
+msgstr "Personal Access Token を更新するアカウント:"
+
+msgctxt "GithubSettings"
+msgid "New Personal Access Token"
+msgstr "新しい Personal Access Token"
+
+msgctxt "GithubSettings"
+msgid "Cancel"
+msgstr "キャンセル"
+
+msgctxt "GithubSettings"
+msgid "Update"
+msgstr "更新"
+
+msgctxt "GithubSettings"
+msgid "Delete Account"
+msgstr "アカウントを削除"
+
+msgctxt "GithubSettings"
+msgid "Are you sure you want to delete the following account?"
+msgstr "次のアカウントを削除しますか？"
+
+msgctxt "GithubSettings"
+msgid "This will remove the account and all associated repository settings."
+msgstr "アカウントと、そのアカウントのリポジトリの設定がすべて削除されます。"
+
+msgctxt "GithubSettings"
+msgid "Select Repository"
+msgstr "リポジトリを選択"
+
+msgctxt "GithubSettings"
+msgid "Organization"
+msgstr "オーナー"
+
+msgctxt "GithubSettings"
+msgid "No repositories found"
+msgstr "リポジトリが見つかりません"
+
+msgctxt "GithubSettings"
+msgid "Select an organization to view repositories"
+msgstr "リポジトリを表示するオーナーを選んでください"
+
+msgctxt "GithubSettings"
+msgid "Add"
+msgstr "追加"
+
+msgctxt "GithubSettings"
+msgid "Close"
+msgstr "閉じる"

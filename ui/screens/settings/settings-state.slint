@@ -18,7 +18,7 @@ export struct AccountItem {
     html-url: string,
     // 無ければ空
     avatar-url: string,
-    // PAT の有効期限（YYYY/MM/DD HH:mm:ss）。期限が無ければ空
+    // PAT の有効期限（書式は言語ごと。tell-core の format_date_time）。期限が無ければ空
     expires: string,
     repositories: [RegisteredRepositoryItem],
 }
@@ -53,6 +53,8 @@ export enum UpdatePhase {
 export global SettingsState {
     // 自動の更新の間隔の選択肢の位置（1 / 3 / 5 / 10 / 15 分）
     in property <int> reload-interval-index: 2;
+    // 言語の選択肢の位置（0: System、1: English、2: 日本語。tell-core の language::LanguageSetting::ALL）
+    in property <int> language-index: 0;
     in property <[AccountItem]> accounts;
 
     // アカウントの登録
@@ -86,6 +88,8 @@ export global SettingsState {
     in property <string> release-notes-version;
 
     callback select-reload-interval(index: int);
+    // 言語を選んだ（Rust の language.rs が保存し、再起動せずに切り替える）
+    callback select-language(index: int);
     callback register-account(token: string);
     callback open-update-token(account-id: string);
     callback open-delete-account(account-id: string);
