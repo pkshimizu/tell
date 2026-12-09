@@ -318,6 +318,38 @@ code {
   text-align: center;
 }
 
+/* 公開前で開けないボタン（Mac App Store の「近日公開」） */
+.button.disabled {
+  color: var(--text-muted);
+  border-color: var(--border);
+  cursor: default;
+}
+
+.button.disabled:hover {
+  opacity: 1;
+}
+
+/* ボタンの下の案内（ポータブル版）。.download-card p の flex: 1 と余白を使わない */
+.download-card .download-alt {
+  flex: none;
+  margin: 12px 0 0;
+  font-size: 0.9rem;
+}
+
+.made-with {
+  margin: 32px 0 0;
+  text-align: center;
+}
+
+/* バッジは白地の角丸（画像の四隅は黒で塗られている）。角丸で四隅を切り、ライトでは背景の白に
+   溶けないよう縁を付ける。ダークでは白地がそのまま見える */
+.made-with img {
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
 .requirements-title {
   margin: 40px 0 8px;
   font-size: 1.2rem;
