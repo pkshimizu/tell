@@ -66,6 +66,59 @@ skip されるので、検証が落ちれば成果物は出ない）。
 `cmd | grep -q` で結果を確かめない、if の条件で呼ぶ関数の中では `set -e` が効かない、など
 bash の書き方そのものの決まりは `docs/rules/shell-script.md` にある（`run:` の bash にも当てはまる）。
 
+## 診断のための出力は失敗の判定を変えない形で足す
+
+失敗の原因を調べるために、ステップに診断の出力（`security`・`ls`・`cat` などの結果をログに出す
+コマンド）を足すときは、そのコマンドに `|| true` を付ける。`set -euo pipefail` の下では、診断の
+コマンドが失敗すると（パイプでつないだときは、そのどれかが失敗すると）ステップがそこで止まり、
+本来出すはずの `::error::` のメッセージが出なくなる。`|| true` はパイプ全体にかかるので、パイプの
+後ろに 1 つ付ければよい。
+
+本来の失敗の判定（`::error::` と `exit 1` など）は、診断の出力を足しても変えない。診断の出力は
+判定の条件と別に書き、その結果を判定に使わない（結果を確かめに使うコマンドは `|| true` で
+握り潰さない。書き方は `docs/rules/shell-script.md` にある）。
+
+```bash
+# ✅ Good（release.yml の MAS の署名の準備）: 診断が失敗しても、本来の ::error:: まで進む
+if [ -z "$APP_IDENTITY" ] || [ -z "$INSTALL_IDENTITY" ]; then
+  echo "Identities in the keychain (including invalid ones):"
+  security find-identity "$KEYCHAIN" || true
+  echo "Certificates in the keychain:"
+  security find-certificate -a "$KEYCHAIN" | sed -n 's/^ *"labl"<blob>=//p' || true
+fi
+if [ -z "$APP_IDENTITY" ]; then
+  echo "::error::MAS_CSC_LINK has no Apple Distribution certificate."
+  exit 1
+fi
+
+# ❌ Bad: security が失敗するとステップがここで止まり、::error:: のメッセージが出ない
+if [ -z "$APP_IDENTITY" ]; then
+  security find-identity "$KEYCHAIN"
+  echo "::error::MAS_CSC_LINK has no Apple Distribution certificate."
+  exit 1
+fi
+```
+
+## 診断の出力に秘密の情報を出さない
+
+診断の出力には、鍵・パスワード・証明書の本体・トークンなどの秘密の情報を出さない。ログは
+リポジトリを読める人に見え、GitHub の secrets のマスクは登録した値そのものにしか効かない前提で書く
+（base64 から戻した `.p12` の中身や、そこから取り出した値はマスクされない）。出すのは名前と状態
+だけに絞る。
+
+- 本体を出すオプションを付けない（例: `security find-certificate` に `-p` を付けない）
+- 属性をまとめて出すコマンドは、`sed` や `grep` で名前の行だけを残す
+- 秘密の値が入った変数やファイルを `echo` / `cat` しない。有る・無い、長さ、指紋（ハッシュ）で足りる
+  ならそれを出す
+
+```bash
+# ✅ Good: 証明書の名前（"labl" の属性）だけを出す
+security find-certificate -a "$KEYCHAIN" | sed -n 's/^ *"labl"<blob>=//p' || true
+
+# ❌ Bad: -p で証明書の本体（PEM）までログに出す
+security find-certificate -a -p "$KEYCHAIN" || true
+```
+
 ## 同じパスを複数のステップに書かない
 
 成果物のパスのようにステップをまたいで使う値は、`$GITHUB_OUTPUT` に出す
