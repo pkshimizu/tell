@@ -329,10 +329,10 @@ code {
   opacity: 1;
 }
 
-/* ボタンの下の案内（ポータブル版）。.download-card p の flex: 1 と余白を使わない */
+/* ボタンの上の案内（ポータブル版）。.download-card p の flex: 1 を使わず、説明だけを伸ばして
+   3 つのカードのボタンを下端にそろえる */
 .download-card .download-alt {
   flex: none;
-  margin: 12px 0 0;
   font-size: 0.9rem;
 }
 
