@@ -82,7 +82,8 @@ PAT は OS の資格情報の保存場所（macOS は Keychain、Windows は資�
 では受け入れて、確かめられなかったと警告で知らせる。保存に応答の値が要る入力（PAT から `login` を取る
 など）は、確かめられなければ保存せず、入力の誤りと一時的な失敗を分けて知らせる。どの状態を入力の誤り
 とするかは、問い合わせ先の仕様で決める（GitHub はレート制限を 403 でも返す）。詳しくは
-`docs/rules/transient-failures.md`。
+`docs/rules/transient-failures.md`。対象（PR など）ごとの問い合わせの失敗をどう覚えて、いつ問い合わせ
+直すかは `docs/rules/per-item-failures.md` にある。
 
 ### Application Distribution
 
