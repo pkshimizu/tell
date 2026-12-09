@@ -66,11 +66,12 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
 
 保存するもの（#216）:
 
-| もの                   | 場所                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| PAT                    | OS の資格情報の保存場所（service `net.noncore.tell.github`、account はアカウントの ID） |
-| アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT は入れない）                                        |
-| ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                       |
+| もの                   | 場所                                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| PAT                    | OS の資格情報の保存場所（service `net.noncore.tell.github`、account はアカウントの ID）                              |
+| AI の API キー（#159） | OS の資格情報の保存場所（service `net.noncore.tell.ai.anthropic` / `net.noncore.tell.ai.openai`、account `api-key`） |
+| アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT・API キーは入れない。AI の有効 / 無効は `ai`）                                   |
+| ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                                                    |
 
 - `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）

@@ -51,6 +51,16 @@ export enum ToastKind {
     github-failed,
     credential-failed,
     settings-not-saved,
+    // 設定の画面の AI（#159）。value は提供元の名前（Anthropic / OpenAI）
+    ai-key-saved,
+    ai-key-deleted,
+    ai-key-invalid,
+    ai-key-permission-denied,
+    ai-rate-limited,
+    // detail は HTTP の状態
+    ai-server,
+    // detail は失敗の説明
+    ai-failed,
     // アップデートの適用を始められなかった（再起動しなかった）
     update-install-failed,
     // Debug Store ビューアで設定フォルダを開けなかった
@@ -140,6 +150,27 @@ export global Messages {
             }
             return @tr("Failed to save settings: {}", value);
         }
+        if kind == ToastKind.ai-key-saved {
+            return @tr("{} API key saved", value);
+        }
+        if kind == ToastKind.ai-key-deleted {
+            return @tr("{} API key deleted", value);
+        }
+        if kind == ToastKind.ai-key-invalid {
+            return @tr("The {} API key is invalid. Please check the key.", value);
+        }
+        if kind == ToastKind.ai-key-permission-denied {
+            return @tr("The {} API key does not have permission to use the API.", value);
+        }
+        if kind == ToastKind.ai-rate-limited {
+            return @tr("{} API rate limit exceeded. Please try again later.", value);
+        }
+        if kind == ToastKind.ai-server {
+            return @tr("{} server error (HTTP {}). Please try again later.", value, detail);
+        }
+        if kind == ToastKind.ai-failed {
+            return @tr("Could not verify the {} API key: {}", value, detail);
+        }
         if kind == ToastKind.update-install-failed {
             return @tr("Could not install the update: {}", value);
         }
@@ -150,7 +181,7 @@ export global Messages {
     }
 
     public pure function toast-severity(kind: ToastKind) -> ToastSeverity {
-        if kind == ToastKind.copied || kind == ToastKind.account-registered || kind == ToastKind.token-updated || kind == ToastKind.account-deleted {
+        if kind == ToastKind.copied || kind == ToastKind.account-registered || kind == ToastKind.token-updated || kind == ToastKind.account-deleted || kind == ToastKind.ai-key-saved || kind == ToastKind.ai-key-deleted {
             return ToastSeverity.success;
         }
         return ToastSeverity.error;

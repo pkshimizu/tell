@@ -3,6 +3,7 @@
 //! 画面（Slint）・通信・OS の API には依存させない。OS から取る値は呼び出し側（tell-app）で取り、
 //! 引数で渡す。
 
+pub mod ai;
 pub mod app_dirs;
 pub mod debug_store;
 pub mod electron_config;

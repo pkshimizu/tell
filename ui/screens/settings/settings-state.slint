@@ -100,3 +100,33 @@ export global SettingsState {
     callback check-update();
     callback install-update();
 }
+
+// AI の API の提供元。tell-core の ai::AiProvider と同じ並び。
+export enum AiProviderKind { anthropic, openai }
+
+// 提供元ごとの AI の設定の表示（#159）。
+export struct AiProviderView {
+    // 資格情報の保存場所にキーがあるか（キーそのものは画面に渡さない）
+    has-key: bool,
+    // settings.json の有効 / 無効
+    enabled: bool,
+    // キーを確かめている途中
+    verifying: bool,
+    // 空のまま保存しようとした
+    key-missing: bool,
+    // 保存できたら増える（画面は入力欄を空にする）
+    saved-serial: int,
+}
+
+// 設定の画面の AI と Rust（crates/tell-app の ai_settings.rs）をつなぐ global。
+export global AiSettingsState {
+    in property <AiProviderView> anthropic;
+    in property <AiProviderView> openai;
+
+    // キーを確かめて保存する
+    callback save-key(provider: AiProviderKind, key: string);
+    callback delete-key(provider: AiProviderKind);
+    callback set-enabled(provider: AiProviderKind, enabled: bool);
+    // 入力し直した（「必須」の表示を消す）
+    callback key-edited(provider: AiProviderKind);
+}

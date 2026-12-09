@@ -12,12 +12,13 @@ import { Actions, EditCommand, EditAction } from "components/actions.slint";
 import { AvatarImages } from "components/avatar.slint";
 import { HomeScreen, PullRequests, PullRequestTexts } from "screens/home-screen.slint";
 import { SettingsScreen } from "screens/settings-screen.slint";
-import { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase } from "screens/settings/settings-state.slint";
+import { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase, AiSettingsState, AiProviderKind, AiProviderView } from "screens/settings/settings-state.slint";
 import { DebugScreen, DebugState } from "screens/debug-screen.slint";
 
 export { Theme, ThemeMode, AppState, Screen, ToastState, ToastKind, Actions, AvatarImages }
 export { PullRequests, PullRequestTexts }
 export { SettingsState, AccountItem, RegisteredRepositoryItem, RepositoryChoice, SettingsDialog, RepositoryListStatus, UpdatePhase }
+export { AiSettingsState, AiProviderKind, AiProviderView }
 export { DebugState }
 
 export component AppWindow inherits Window {

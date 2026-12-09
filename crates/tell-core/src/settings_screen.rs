@@ -1,9 +1,10 @@
-//! 設定の画面（General / GitHub）のロジック。
+//! 設定の画面（General / GitHub / AI）のロジック。AI の API キーの入力欄の状態は [`crate::ai`] にある。
 //!
 //! Electron 版の `src/renderer/routes/settings/` と `src/renderer/features/settings/` のうち、画面に
 //! 依存しない判断（入力の確かめ、知らせる内容、リポジトリの選択ダイアログの状態、有効期限の表示）を
 //! 移したもの。通信・資格情報・保存は tell-app で行い、その結果をここに渡す。
 
+use crate::ai::{AiKeyError, AiProvider};
 use crate::github::{self, GitHubError, OtherError};
 use crate::pull_request_list::{Timestamp, format_date_time, parse_timestamp};
 use crate::settings::{Account, GithubSettings, OwnerInfo, Repository, SettingsError};
@@ -36,6 +37,15 @@ pub enum SettingsNotice {
     /// 設定を保存できなかった（次の起動で残らない）。`detail` は失敗の説明。保存が止まっていて
     /// 保存しなかったときは空
     SettingsNotSaved { detail: String },
+    /// AI の API キーを確かめて保存した
+    AiKeySaved { provider: AiProvider },
+    /// AI の API キーを消した
+    AiKeyDeleted { provider: AiProvider },
+    /// AI の API キーを確かめられなかった（保存しない）
+    AiKeyRejected {
+        provider: AiProvider,
+        error: AiKeyError,
+    },
 }
 
 impl SettingsNotice {
@@ -46,6 +56,8 @@ impl SettingsNotice {
             Self::AccountRegistered { .. }
                 | Self::TokenUpdated { .. }
                 | Self::AccountDeleted { .. }
+                | Self::AiKeySaved { .. }
+                | Self::AiKeyDeleted { .. }
         )
     }
 }
@@ -461,6 +473,25 @@ mod tests {
         assert!(!SettingsNotice::GitHub(GitHubError::Unauthorized).is_success());
         assert!(!SettingsNotice::CredentialFailed { detail: "x".into() }.is_success());
         assert!(!SettingsNotice::SettingsNotSaved { detail: "x".into() }.is_success());
+        assert!(
+            SettingsNotice::AiKeySaved {
+                provider: AiProvider::Anthropic
+            }
+            .is_success()
+        );
+        assert!(
+            SettingsNotice::AiKeyDeleted {
+                provider: AiProvider::OpenAi
+            }
+            .is_success()
+        );
+        assert!(
+            !SettingsNotice::AiKeyRejected {
+                provider: AiProvider::OpenAi,
+                error: AiKeyError::InvalidKey
+            }
+            .is_success()
+        );
     }
 
     #[test]

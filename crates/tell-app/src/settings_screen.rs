@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use chrono::{Local, TimeZone};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use tell_core::ai::AiKeyError;
 use tell_core::github::{self, GitHubError};
 use tell_core::pull_request_list::Timestamp;
 use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
@@ -770,6 +771,25 @@ fn toast_of(
         SettingsNotice::SettingsNotSaved { detail } => {
             (ToastKind::SettingsNotSaved, detail.clone(), none())
         }
+        SettingsNotice::AiKeySaved { provider } => {
+            (ToastKind::AiKeySaved, provider.name().to_owned(), none())
+        }
+        SettingsNotice::AiKeyDeleted { provider } => {
+            (ToastKind::AiKeyDeleted, provider.name().to_owned(), none())
+        }
+        SettingsNotice::AiKeyRejected { provider, error } => {
+            let name = provider.name().to_owned();
+            match error {
+                AiKeyError::InvalidKey => (ToastKind::AiKeyInvalid, name, none()),
+                AiKeyError::PermissionDenied => (ToastKind::AiKeyPermissionDenied, name, none()),
+                AiKeyError::RateLimited => (ToastKind::AiRateLimited, name, none()),
+                AiKeyError::Server { status } => (ToastKind::AiServer, name, status.to_string()),
+                AiKeyError::Http { status } => {
+                    (ToastKind::AiFailed, name, format!("HTTP {status}"))
+                }
+                AiKeyError::Network { detail } => (ToastKind::AiFailed, name, detail.clone()),
+            }
+        }
         SettingsNotice::GitHub(error) => match error {
             GitHubError::Unauthorized => (ToastKind::GithubUnauthorized, none(), none()),
             GitHubError::RateLimited { reset_at } => (
@@ -1086,6 +1106,64 @@ mod tests {
             )
             .0,
             ToastKind::GithubServer
+        );
+    }
+
+    #[test]
+    fn ai_toasts_have_the_provider_and_detail() {
+        use tell_core::ai::AiProvider;
+
+        let rejected = |error| SettingsNotice::AiKeyRejected {
+            provider: AiProvider::Anthropic,
+            error,
+        };
+        let anthropic = || "Anthropic".to_owned();
+        assert_eq!(
+            toast_of(
+                &SettingsNotice::AiKeySaved {
+                    provider: AiProvider::OpenAi
+                },
+                no_time
+            ),
+            (ToastKind::AiKeySaved, "OpenAI".into(), String::new())
+        );
+        assert_eq!(
+            toast_of(
+                &SettingsNotice::AiKeyDeleted {
+                    provider: AiProvider::Anthropic
+                },
+                no_time
+            ),
+            (ToastKind::AiKeyDeleted, anthropic(), String::new())
+        );
+        assert_eq!(
+            toast_of(&rejected(AiKeyError::InvalidKey), no_time),
+            (ToastKind::AiKeyInvalid, anthropic(), String::new())
+        );
+        assert_eq!(
+            toast_of(&rejected(AiKeyError::PermissionDenied), no_time).0,
+            ToastKind::AiKeyPermissionDenied
+        );
+        assert_eq!(
+            toast_of(&rejected(AiKeyError::RateLimited), no_time).0,
+            ToastKind::AiRateLimited
+        );
+        assert_eq!(
+            toast_of(&rejected(AiKeyError::Server { status: 529 }), no_time),
+            (ToastKind::AiServer, anthropic(), "529".into())
+        );
+        assert_eq!(
+            toast_of(&rejected(AiKeyError::Http { status: 404 }), no_time),
+            (ToastKind::AiFailed, anthropic(), "HTTP 404".into())
+        );
+        assert_eq!(
+            toast_of(
+                &rejected(AiKeyError::Network {
+                    detail: "timed out".into()
+                }),
+                no_time
+            ),
+            (ToastKind::AiFailed, anthropic(), "timed out".into())
         );
     }
 
