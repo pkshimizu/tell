@@ -46,9 +46,11 @@ GitHub Releases で、アプリ内アップデートに対応している。
 - bash のスクリプト（`*.sh`、ワークフローの `run:`）を書くときは `docs/rules/shell-script.md` に従う。
 - ファイルやディレクトリを消す・名前を変えるときは `docs/rules/removing-files.md` に従う
   （`git grep` で、コメント・ドキュメント・設定に残る参照まで確かめる）。
-- 設定（`settings.json`）を読み書きするときは `docs/rules/rust-settings.md` に従う（キーやアカウントなど
-  設定の外にあるものを消したら、結びつく設定の値もそろえる）。
-- 利用者の入力を外部に問い合わせて確かめるときは `docs/rules/transient-failures.md` に従う（拒むのは
-  入力そのものが誤りと分かるときだけで、一時的な失敗のときは受け入れて警告で知らせる）。
+- 設定（`settings.json`）を読み書きするときは `docs/rules/rust-settings.md` に従う（資格情報の保存場所の
+  キーや PAT など、設定の外にあるものを消したら、結びつく設定の値もそろえる）。
+- 利用者の入力を外部に問い合わせて確かめるときは `docs/rules/transient-failures.md` に従う（確かめた
+  結果を使わずに保存できる入力は、拒むのを入力そのものが誤りと分かるときだけにし、一時的な失敗のときは
+  受け入れて警告で知らせる。保存に応答の値が要る PAT などは、保存せずに入力の誤りと一時的な失敗を分けて
+  知らせる）。
 - 画面（`ui/screens`）は、自前の部品（`ui/components`）だけを使う。詳しくは `CLAUDE.md`。
 - PR は CI（`.github/workflows/ci.yml` の `check`）の合格がマージの条件。
