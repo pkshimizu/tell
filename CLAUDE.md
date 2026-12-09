@@ -77,6 +77,10 @@ package.json            # リリース用スクリプトのテストと整形（
 PAT は OS の資格情報の保存場所（macOS は Keychain、Windows は資格情報マネージャー）に置き、
 `settings.json` には入れない。
 
+利用者の入力（キーや PAT）を外部に問い合わせて確かめるとき、拒むのは入力そのものが誤りと分かるとき
+（401 / 403 など）だけにする。429・5xx・通信の失敗では受け入れて、確かめられなかったと警告で知らせる。
+詳しくは `docs/rules/transient-failures.md`。
+
 ### Application Distribution
 
 - The Release workflow builds the Rust + Slint version, packages it with Velopack (`vpk pack`) and
