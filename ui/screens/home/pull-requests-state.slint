@@ -63,6 +63,8 @@ export struct ListRowData {
     // ツリーのインデントの段数と、上の行と線をつなぐ段数
     indent: int,
     connected-levels: int,
+    // Draft の PR か（Draft のバッジを出す）
+    is-draft: bool,
 }
 
 export global PullRequests {

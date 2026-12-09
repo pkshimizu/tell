@@ -21,7 +21,8 @@ mod fixture_tests {
     //!
     //! `*.expected.json` は、同じ応答を Electron 版の `GitHubApiRepository` に渡して作ったもの。
     //! Electron 版で値が `undefined` の項目（結果の無いチェックの `conclusion`）は JSON に出ないので、
-    //! 読むときに `None` にしている。
+    //! 読むときに `None` にしている。Electron 版に無い項目（#179 の `isDraft`）も JSON に出ないので、
+    //! 読むときに既定の値（`false`）にしている。
 
     use serde::de::DeserializeOwned;
 
@@ -58,7 +59,8 @@ mod fixture_tests {
     #[test]
     fn pull_requests_serialize_like_electron_version() {
         // JSON にしても Electron 版の結果と同じ形になる。Electron 版は結果の無いチェックの
-        // `conclusion` を出さない（`undefined`）ので、`null` を補ってから比べる
+        // `conclusion` を出さない（`undefined`）ので、`null` を補ってから比べる。Electron 版に無い
+        // `isDraft`（#179）も、応答の値（fixture は Draft の PR を含まないので `false`）を補う
         let actual =
             response::parse_pull_requests(include_str!("../../testdata/github/pull_requests.json"))
                 .unwrap();
@@ -67,6 +69,10 @@ mod fixture_tests {
             "../../testdata/github/pull_requests.expected.json"
         ));
         for pr in expected.as_array_mut().unwrap() {
+            pr.as_object_mut()
+                .unwrap()
+                .entry("isDraft")
+                .or_insert(serde_json::Value::Bool(false));
             let Some(checks) = pr["statusChecks"]["checks"].as_array_mut() else {
                 continue;
             };

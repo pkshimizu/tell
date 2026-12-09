@@ -1,0 +1,32 @@
+// 小さなラベル（GitHub の Draft のラベルのような、枠で囲んだ短い文字）。
+import { Theme } from "../theme.slint";
+import { TextTone, Tones } from "text.slint";
+
+// 枠で囲んだ短い文字。色は tone から選ぶ（ライト / ダークのどちらでも読めるよう Theme の色を使う）。
+export component TBadge inherits Rectangle {
+    in property <string> text;
+    in property <TextTone> tone: TextTone.secondary;
+
+    property <color> tint: Tones.color(root.tone);
+
+    border-width: 1px;
+    border-color: root.tint;
+    border-radius: root.height / 2;
+    background: root.tint.transparentize(0.88);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 1px;
+        padding-bottom: 1px;
+        Text {
+            text: root.text;
+            color: root.tint;
+            font-size: Theme.caption-size;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}

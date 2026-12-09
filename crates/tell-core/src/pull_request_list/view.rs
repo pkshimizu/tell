@@ -88,6 +88,8 @@ pub struct PullRequestCard {
     /// 上の行との間まで線をつなぐ段数（`indent` 以下）。それより深い段の線は、この行の上端から引く
     /// （その段の最初の子のため）
     pub connected_levels: usize,
+    /// Draft の PR か（#179。カードに Draft のバッジを出す）
+    pub is_draft: bool,
 }
 
 /// チェックのアイコンを決める。
@@ -150,6 +152,7 @@ pub fn pull_request_card(
             .collect(),
         indent: 0,
         connected_levels: 0,
+        is_draft: pull_request.is_draft,
     }
 }
 
@@ -282,6 +285,36 @@ mod tests {
         assert_eq!(card.reviewers[0].user.name, "bob");
         assert_eq!(card.reviewers[0].status, ReviewStatus::Approved);
         assert_eq!(card.reviewers[0].comments, 1);
+    }
+
+    #[test]
+    fn card_tells_whether_the_pull_request_is_a_draft() {
+        let ready = pull_request("1", "feature", "main", "app");
+        assert!(!pull_request_card(&ready, 0, 0).is_draft);
+        let mut draft = pull_request("2", "feature", "main", "app");
+        draft.is_draft = true;
+        assert!(pull_request_card(&draft, 0, 0).is_draft);
+    }
+
+    #[test]
+    fn stacked_draft_pull_requests_stay_drafts_in_the_tree() {
+        // main ← 1（Draft ではない）← 2（Draft）
+        let mut child = pull_request("2", "b2", "b1", "app");
+        child.is_draft = true;
+        let groups = group_pull_requests(vec![pull_request("1", "b1", "main", "app"), child]);
+        let drafts: Vec<(String, usize, bool)> = build_rows(&groups, 0, 0)
+            .iter()
+            .filter_map(|row| match row {
+                ListRow::PullRequest(card) => {
+                    Some((card.title.clone(), card.indent, card.is_draft))
+                }
+                ListRow::Repository(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            drafts,
+            [("1".to_owned(), 0, false), ("2".to_owned(), 1, true)]
+        );
     }
 
     #[test]

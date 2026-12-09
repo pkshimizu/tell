@@ -584,6 +584,7 @@ fn to_ui_row(row: &ListRow) -> ListRowData {
             )),
             indent: i32::try_from(card.indent).unwrap_or(0),
             connected_levels: i32::try_from(card.connected_levels).unwrap_or(0),
+            is_draft: card.is_draft,
             ..ListRowData::default()
         },
     }
@@ -706,5 +707,45 @@ mod tests {
         assert_eq!(ui_time.kind, RelativeKind::Hours);
         assert_eq!(ui_time.value, 3);
         assert!(!to_ui_relative(None).known);
+    }
+
+    #[test]
+    fn draft_flag_is_passed_to_the_screen() {
+        let row = |is_draft: bool| {
+            let mut pull_request = tell_core::github::PullRequest {
+                id: "PR_1".into(),
+                number: 1,
+                owner: tell_core::github::Owner {
+                    login: "org".into(),
+                    html_url: String::new(),
+                    avatar_url: None,
+                },
+                repository: tell_core::github::Repository {
+                    name: "app".into(),
+                    html_url: String::new(),
+                },
+                author: tell_core::github::PullRequestUser {
+                    name: "alice".into(),
+                    html_url: String::new(),
+                    avatar_url: String::new(),
+                },
+                assignees: Vec::new(),
+                reviewers: Vec::new(),
+                title: "title".into(),
+                html_url: String::new(),
+                created_at: String::new(),
+                updated_at: String::new(),
+                source_branch: "feature".into(),
+                target_branch: "main".into(),
+                status_checks: None,
+                is_draft: false,
+            };
+            pull_request.is_draft = is_draft;
+            to_ui_row(&ListRow::PullRequest(Box::new(
+                tell_core::pull_request_list::view::pull_request_card(&pull_request, 0, 0),
+            )))
+        };
+        assert!(row(true).is_draft);
+        assert!(!row(false).is_draft);
     }
 }
