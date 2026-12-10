@@ -134,6 +134,14 @@ msgid "Could not verify the {} API key: {}"
 msgstr "{} の API キーを確認できませんでした: {}"
 
 msgctxt "Messages"
+msgid ""
+"Could not prioritize pull requests with {} ({}). The list is shown without "
+"AI priorities."
+msgstr ""
+"{} でプルリクエストの優先度を判定できませんでした（{}）。AI の優先度なしで一"
+"覧を表示しています。"
+
+msgctxt "Messages"
 msgid "Could not install the update: {}"
 msgstr "アップデートをインストールできませんでした: {}"
 
@@ -333,6 +341,22 @@ msgstr "トークンを更新"
 msgctxt "PullRequestCard"
 msgid "Draft"
 msgstr "ドラフト"
+
+msgctxt "PullRequestCard"
+msgid "Urgent"
+msgstr "緊急"
+
+msgctxt "PullRequestCard"
+msgid "High priority"
+msgstr "優先度: 高"
+
+msgctxt "PullRequestCard"
+msgid "Medium priority"
+msgstr "優先度: 中"
+
+msgctxt "PullRequestCard"
+msgid "Low priority"
+msgstr "優先度: 低"
 
 msgctxt "PullRequestCard"
 msgid "Copy the URL"

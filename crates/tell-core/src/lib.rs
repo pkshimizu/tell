@@ -11,6 +11,7 @@ pub mod github;
 pub mod language;
 pub mod pull_request_history;
 pub mod pull_request_list;
+pub mod pull_request_priority;
 pub mod settings;
 pub mod settings_recovery;
 pub mod settings_screen;

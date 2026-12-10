@@ -73,6 +73,7 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
 | アカウント・表示の設定 | 設定フォルダの `settings.json`（PAT・API キーは入れない。AI の有効 / 無効は `ai`）                                   |
 | ログ                   | ログフォルダの `tell.log`（10 MB で `tell.old.log` に切り替える）                                                    |
 | 取得した PR の履歴     | 設定フォルダの `pull_requests.sqlite3`（30 日・1 PR あたり 100 件を超えた分は消す）                                  |
+| AI の判定（#161）      | 同じ `pull_requests.sqlite3` の `pull_request_assessments`（PR ごとに最新の 1 つ。履歴と一緒に消す）                 |
 
 - `settings.json` を読めなかったときは、元のファイルを `settings.json.broken-{日時}` に写して残し、
   読める項目だけで動かす（`crates/tell-core/src/settings_recovery.rs`）
@@ -80,6 +81,9 @@ Electron 版の設定フォルダ（`tell/`。Electron 版を消しても残る�
   `pull_requests.sqlite3.broken-{日時}` に移して作り直す（移したことをログに 1 回出す）。新しい版の
   アプリが書いたもの（スキーマの版が先に進んでいる）は移さず、そのアプリでは履歴を保存しない
   （`crates/tell-core/src/snapshot_file.rs`）
+- PR の内容が原因で AI が判定できなかった PR（断られた・応答が切れたなど）は、同じファイルの
+  `pull_request_assessment_failures` に AI に渡した内容の指紋と一緒に保存し、PR が変わるまで頼み直さない
+  （履歴と一緒に消す）
 - 初めての起動で、Electron 版の `config.json`（設定フォルダの `tell/`）を取り込む。取り込んだことは
   `settings.json` の `electron_import` に記録する。消すと、次の起動でもう一度取り込む
   （`crates/tell-app/src/migration.rs`）。Mac App Store 版（`mas` のフィーチャー）は App Sandbox の外を

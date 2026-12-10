@@ -8,6 +8,7 @@ use crate::ai::{AiKeyError, AiProvider};
 use crate::github::{self, GitHubError, OtherError};
 use crate::language::Language;
 use crate::pull_request_list::{Timestamp, format_date_time, parse_timestamp};
+use crate::pull_request_priority::AssessmentError;
 use crate::settings::{Account, GithubSettings, OwnerInfo, Repository, SettingsError};
 
 /// 入力された PAT を確かめる。前後の空白を除き、空なら `None`（Electron 版の yup の `required()`）。
@@ -51,6 +52,11 @@ pub enum SettingsNotice {
     AiKeyRejected {
         provider: AiProvider,
         error: AiKeyError,
+    },
+    /// AI で PR の緊急度・優先度を判定できなかった（#161。一覧はそのまま使える）
+    AiAssessmentFailed {
+        provider: AiProvider,
+        error: AssessmentError,
     },
 }
 

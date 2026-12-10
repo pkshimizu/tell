@@ -288,6 +288,8 @@ mod tests {
             target_branch: "main".to_owned(),
             status_checks: None,
             is_draft: false,
+            body: String::new(),
+            review_comments: Vec::new(),
         }
     }
 

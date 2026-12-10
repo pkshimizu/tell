@@ -23,6 +23,7 @@ pub const PULL_REQUEST_FIELDS: &str = r"id
               baseRefName
               headRefName
               isDraft
+              body
 
               author {
                 login
@@ -200,7 +201,7 @@ mod tests {
     #[test]
     fn query_is_the_same_text_as_electron_version() {
         // Electron 版の getPullRequests が送ったクエリをそのまま保存したものに、#179 の isDraft を
-        // 足したもの
+        // 足したもの（#161 の body も足した）
         let expected = include_str!("../../testdata/github/pull_requests_query.expected.graphql");
         let repos = [
             RepositoryRef::new("octo-org", "alpha"),
@@ -252,6 +253,7 @@ mod tests {
             "headRefName",
             "baseRefName",
             "isDraft",
+            "body",
             "... on Team {",
             "reviews(first: 100)",
             "commits(last: 1)",

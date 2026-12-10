@@ -4,10 +4,13 @@
 //! tell-app がこの状態を画面のスレッドで持ち、1 秒ごとの [`PullRequestScreen::tick`]、取得の開始と
 //! 結果、設定の変更を伝える。通信はしない。
 
+use std::collections::HashMap;
+
 use crate::github::{GitHubError, PullRequest};
 use crate::pull_request_list::fetch::{AuthFailed, merge_account_results};
 use crate::pull_request_list::list::{OwnerGroup, build_pull_request_list};
 use crate::pull_request_list::time::Timestamp;
+use crate::pull_request_priority::Assessment;
 use crate::settings::{ReloadInterval, Settings, SortKey, SortOrder};
 
 /// 自動更新の数え方（Electron 版の `elapsedSeconds` と `reloadInterval`）。
@@ -118,6 +121,8 @@ pub struct PullRequestScreen {
     reload: AutoReload,
     /// 前の取得で知らせたエラー。同じエラーが続くあいだは、トーストを出し直さない
     last_error: Option<GitHubError>,
+    /// AI の判定（#161。PR の node ID ごと）。AI を使わないときは空
+    assessments: HashMap<String, Assessment>,
 }
 
 impl PullRequestScreen {
@@ -137,6 +142,7 @@ impl PullRequestScreen {
             repositories: Vec::new(),
             reload: AutoReload::new(settings.pull_requests.reload_interval),
             last_error: None,
+            assessments: HashMap::new(),
         };
         screen.apply_settings(settings);
         screen
@@ -251,6 +257,10 @@ impl PullRequestScreen {
             Ok(pull_requests) => {
                 if any_success || first_error.is_none() {
                     self.pull_requests = pull_requests;
+                    // 一覧から消えた（閉じた）PR の判定は持たない
+                    let open: std::collections::HashSet<&str> =
+                        self.pull_requests.iter().map(|pr| pr.id.as_str()).collect();
+                    self.assessments.retain(|id, _| open.contains(id.as_str()));
                     self.last_fetched_at = Some(now);
                 }
                 let repeated = first_error.is_some() && first_error == self.last_error;
@@ -307,7 +317,28 @@ impl PullRequestScreen {
             &self.my_logins,
             self.sort_by,
             self.sort_order,
+            &self.assessments,
         )
+    }
+
+    /// 取得した PR（絞り込みの前。AI に判定してもらう PR）。
+    pub fn pull_requests(&self) -> &[PullRequest] {
+        &self.pull_requests
+    }
+
+    /// AI の判定（PR の node ID ごと）。
+    pub fn assessments(&self) -> &HashMap<String, Assessment> {
+        &self.assessments
+    }
+
+    /// AI の判定を足す（同じ PR の判定は置き換える）。
+    pub fn set_assessments(&mut self, assessments: impl IntoIterator<Item = (String, Assessment)>) {
+        self.assessments.extend(assessments);
+    }
+
+    /// AI の判定を消す（AI を使わなくなった）。一覧は今までどおりの並びに戻る。
+    pub fn clear_assessments(&mut self) {
+        self.assessments.clear();
     }
 
     /// 一覧の場所に出すもの。`groups` は [`PullRequestScreen::groups`] の結果。
@@ -599,6 +630,69 @@ mod tests {
         assert_eq!(screen_ids(&screen), ["b", "a"]);
         screen.set_sort(SortKey::Author, SortOrder::Desc);
         assert_eq!(screen_ids(&screen), ["a", "b"]);
+    }
+
+    #[test]
+    fn assessments_reorder_the_list_until_cleared() {
+        use crate::pull_request_priority::{Priority, Urgency};
+        let mut screen = PullRequestScreen::new(&settings_with(&["app"]));
+        screen.set_only_mine(false);
+        let ticket = screen.start_fetch();
+        screen.finish_fetch::<&str>(
+            ticket,
+            vec![("me", Ok(vec![others("a"), others("b"), others("c")]))],
+            5,
+        );
+        assert_eq!(screen_ids(&screen), ["a", "b", "c"]);
+        let urgent = Assessment {
+            urgency: Urgency::Urgent,
+            priority: Priority::Medium,
+            reason: "Hotfix".to_owned(),
+        };
+        screen.set_assessments([("c".to_owned(), urgent.clone())]);
+        assert_eq!(screen_ids(&screen), ["c", "a", "b"]);
+        assert_eq!(screen.assessments().get("c"), Some(&urgent));
+
+        // 一覧から消えた PR の判定は持たない
+        let ticket = screen.start_fetch();
+        screen.finish_fetch::<&str>(ticket, vec![("me", Ok(vec![others("a")]))], 6);
+        assert!(screen.assessments().is_empty());
+
+        // AI を使わなくなったら、今までどおりの並びに戻る
+        let ticket = screen.start_fetch();
+        screen.finish_fetch::<&str>(ticket, vec![("me", Ok(vec![others("a"), others("c")]))], 7);
+        screen.set_assessments([("c".to_owned(), urgent)]);
+        assert_eq!(screen_ids(&screen), ["c", "a"]);
+        screen.clear_assessments();
+        assert_eq!(screen_ids(&screen), ["a", "c"]);
+    }
+
+    #[test]
+    fn failed_fetch_keeps_the_assessments() {
+        use crate::pull_request_priority::{Priority, Urgency};
+        let mut screen = PullRequestScreen::new(&settings_with(&["app"]));
+        let ticket = screen.start_fetch();
+        screen.finish_fetch::<&str>(ticket, vec![("me", Ok(vec![mine("a")]))], 5);
+        screen.set_assessments([(
+            "a".to_owned(),
+            Assessment {
+                urgency: Urgency::Normal,
+                priority: Priority::Low,
+                reason: "Draft".to_owned(),
+            },
+        )]);
+        let ticket = screen.start_fetch();
+        screen.finish_fetch::<&str>(
+            ticket,
+            vec![(
+                "me",
+                Err(GitHubError::Other(OtherError::Network {
+                    detail: "offline".into(),
+                })),
+            )],
+            6,
+        );
+        assert_eq!(screen.assessments().len(), 1);
     }
 
     #[test]

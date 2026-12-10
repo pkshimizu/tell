@@ -6,6 +6,11 @@
 //! - 1 秒ごとのタイマーで自動更新を数え、画面（global の `PullRequests`）に値を入れ直す
 //! - PR の取得とトークンの確かめを、別スレッド（[`Background`]）で行う
 //! - 取得できた PR を、スナップショットとして保存する（[`SnapshotWriter`]。#160）
+//! - AI の機能が有効なら、取得できた PR の緊急度・優先度を AI に判定してもらう（#161。
+//!   [`PullRequestsView::start_assessment`]）。AI に渡す内容が前の判定のときと同じ PR は、保存した
+//!   判定を使い、AI を呼ばない。通信は別スレッドで、少しずつ（[`ASSESSMENT_CONCURRENCY`] 件ずつ）行い、
+//!   届いた判定から一覧に出す。失敗しても一覧はそのまま使え、警告のトーストで 1 回だけ知らせる。
+//!   PR の内容が原因の失敗（断られた・応答が切れたなど）は保存し、PR が変わるまで頼み直さない
 //! - 並べ替えの変更を共有の設定（[`SharedSettings`]）に保存し、設定の変更（アカウント・リポジトリ・
 //!   更新の間隔。設定の画面での変更を含む）を [`SharedSettings::subscribe`] で受けて一覧に反映する
 //! - トークンの更新は設定の画面と同じ処理（`settings_screen::fetch_account` で確かめ、
@@ -14,22 +19,29 @@
 //! - エラーは設定の画面と同じトースト（`settings_screen::show_notice`）で、認証エラーはトークンの
 //!   更新のダイアログで知らせる
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use tell_core::ai::{AiProvider, AiSettings};
 use tell_core::github::query::RepositoryRef;
 use tell_core::github::{GitHubError, OtherError, PullRequestState, PullRequestUser, ReviewStatus};
-use tell_core::pull_request_list::view::{CheckIcon, ListRow, build_rows};
+use tell_core::pull_request_list::view::{CheckIcon, ListRow, build_rows_with_assessments};
 use tell_core::pull_request_list::{
     Content, FetchNotice, FetchTicket, PullRequestScreen, RelativeTime, RelativeTimeKind,
     Timestamp, UpdateTimeColor,
 };
+use tell_core::pull_request_priority::{
+    Assessment, AssessmentError, AssessmentQueue, AssessmentRuns, AssessmentTicket, Priority,
+    StoredAssessment, Urgency, assessment_provider, model,
+};
 use tell_core::settings::{Settings, SortKey, SortOrder};
 use tell_core::settings_screen::{SettingsNotice, normalize_token};
 
+use crate::ai_client::AiAssessor;
+use crate::ai_settings::active_key;
 use crate::avatar;
 use crate::background::Background;
 use crate::credentials::{CredentialStore, Secret};
@@ -39,11 +51,28 @@ use crate::settings_screen::{
     FetchedAccount, apply_token_update, client_unavailable, fetch_account, show_notice,
 };
 use crate::shared_settings::SharedSettings;
-use crate::snapshot_store::SnapshotWriter;
-use crate::{
-    AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PullRequests, RelativeKind,
-    RelativeTimeData, ReviewStatusKind, ReviewerData, UpdateColor, UserData,
+use crate::snapshot_store::{
+    AssessmentFailureRecord, AssessmentPlan, AssessmentRecord, PendingAssessment, SnapshotWriter,
 };
+use crate::{
+    AppWindow, CheckData, CheckIconKind, ListContent, ListRowData, PriorityKind, PullRequests,
+    RelativeKind, RelativeTimeData, ReviewStatusKind, ReviewerData, UpdateColor, UserData,
+};
+
+/// AI に判定の理由を書いてもらう言葉。#132（言語の切り替え）が入ったら、画面の言葉に合わせる
+/// （変えると、保存した判定を判定し直す）。
+const REASON_LANGUAGE: &str = "English";
+
+/// 1 度に AI に頼む PR の数（レート制限を抑えつつ、届いた判定から一覧に出す）。
+const ASSESSMENT_CONCURRENCY: usize = 3;
+
+/// 判定の実行の、残りの仕事。
+struct AssessmentJob {
+    ticket: AssessmentTicket,
+    provider: AiProvider,
+    key: Secret,
+    queue: AssessmentQueue<(String, PendingAssessment)>,
+}
 
 /// トークンの更新のダイアログの状態。
 #[derive(Debug, Default)]
@@ -65,8 +94,14 @@ pub struct PullRequestsView {
     /// 作れなかったときは `None`（取得しようとするとエラーを出す）
     client: Option<GitHubClient>,
     background: Background,
-    /// 取得した PR のスナップショットの保存（#160）
+    /// 取得した PR のスナップショットの保存（#160）。AI の判定もここに保存する（#161）
     snapshots: SnapshotWriter,
+    /// AI の判定のクライアント（#161）。作れなかったときは `None`（判定すると失敗にする）
+    assessor: Option<AiAssessor>,
+    /// AI の判定の実行の状態（#161）
+    runs: RefCell<AssessmentRuns>,
+    /// 前に受けた AI の設定（変わったら判定をやり直す）
+    ai: Cell<AiSettings>,
     rows: Rc<VecModel<ListRowData>>,
     shown_rows: RefCell<Vec<ListRow>>,
     dialog: RefCell<TokenDialog>,
@@ -96,6 +131,9 @@ pub fn install(
     let client = GitHubClient::new()
         .inspect_err(|error| tracing::error!("Failed to create the GitHub client: {error:?}"))
         .ok();
+    let assessor = AiAssessor::new()
+        .inspect_err(|error| tracing::error!("Failed to create the AI client: {error:?}"))
+        .ok();
     let rows = Rc::new(VecModel::default());
     ui.global::<PullRequests>()
         .set_rows(ModelRc::from(Rc::clone(&rows)));
@@ -107,6 +145,9 @@ pub fn install(
         client,
         background,
         snapshots,
+        assessor,
+        runs: RefCell::new(AssessmentRuns::default()),
+        ai: Cell::new(settings.read(|settings| settings.ai)),
         rows,
         shown_rows: RefCell::new(Vec::new()),
         dialog: RefCell::new(TokenDialog::default()),
@@ -175,6 +216,14 @@ impl PullRequestsView {
         let refetch = self.screen.borrow_mut().apply_settings(settings);
         if refetch {
             self.fetch(true);
+        }
+        if settings.ai != self.ai.get() {
+            // AI の有効 / 無効・提供元が変わった。走っている判定を止め、今の設定でやり直す
+            // （保存した判定はすぐに出る）
+            self.ai.set(settings.ai);
+            self.runs.borrow_mut().cancel();
+            self.screen.borrow_mut().clear_assessments();
+            self.start_assessment();
         }
         self.render();
     }
@@ -286,13 +335,176 @@ impl PullRequestsView {
         )>,
     ) {
         let (now, _) = clock();
+        let fetched_any = results.iter().any(|(_, result)| result.is_ok());
         let notice = self.screen.borrow_mut().finish_fetch(ticket, results, now);
+        if fetched_any {
+            self.start_assessment();
+        }
         match notice {
             Some(FetchNotice::AuthFailed { accounts }) => self.open_token_dialog(&accounts),
             Some(FetchNotice::Error(error)) => self.notify(&SettingsNotice::GitHub(error)),
             None => {}
         }
         self.render();
+    }
+
+    /// 取得した PR の、AI の判定を始める（#161）。
+    ///
+    /// AI を使わない（無効・キーが無い）なら、判定を消して今までどおりの並びにする。走っている判定が
+    /// あれば始めない（終われば、次の取得のときに残りを判定する）。
+    fn start_assessment(self: &Rc<Self>) {
+        let ai = self.settings.read(|settings| settings.ai);
+        let chosen = assessment_provider(&ai, |provider| {
+            active_key(&self.settings, self.credentials.as_ref(), provider)
+                .inspect_err(|notice| {
+                    tracing::warn!("Failed to read the {provider} API key: {notice:?}");
+                })
+                .ok()
+                .flatten()
+        });
+        let Some((provider, key)) = chosen else {
+            self.runs.borrow_mut().cancel();
+            if !self.screen.borrow().assessments().is_empty() {
+                self.screen.borrow_mut().clear_assessments();
+                self.render();
+            }
+            return;
+        };
+        let pull_requests = self.screen.borrow().pull_requests().to_vec();
+        if pull_requests.is_empty() {
+            return;
+        }
+        let Some(ticket) = self.runs.borrow_mut().start() else {
+            return;
+        };
+        // 前に頼んだスナップショットの保存のあとで、保存した履歴と判定から計画を作る
+        let plans = self
+            .snapshots
+            .plan_assessments(pull_requests, REASON_LANGUAGE);
+        self.background
+            .run(async move { plans.await.ok() }, move |plans| {
+                with_view(|view| view.assessment_planned(ticket, provider, key, plans));
+            });
+    }
+
+    /// 判定の計画が届いた。保存した判定を出し、AI に頼む PR があれば頼み始める。
+    fn assessment_planned(
+        self: &Rc<Self>,
+        ticket: AssessmentTicket,
+        provider: AiProvider,
+        key: Secret,
+        plans: Option<Vec<AssessmentPlan>>,
+    ) {
+        if !self.runs.borrow().is_current(ticket) {
+            return;
+        }
+        let Some(plans) = plans else {
+            // 判定を保存できない（設定フォルダが分からない・新しい版のアプリが書いたファイルなど）ので、
+            // AI を呼ばない（取得のたびに呼び直してしまうため）
+            tracing::warn!("AI assessments are skipped because the snapshot store is unavailable");
+            self.runs.borrow_mut().finish(ticket, None);
+            return;
+        };
+        let mut stored = Vec::new();
+        let mut queue = Vec::new();
+        for plan in plans {
+            if let Some(assessment) = plan.stored {
+                stored.push((plan.pull_request_id.clone(), assessment));
+            }
+            if let Some(pending) = plan.pending {
+                queue.push((plan.pull_request_id, pending));
+            }
+        }
+        tracing::info!(
+            "AI assessments with {provider}: {} stored, {} to assess",
+            stored.len(),
+            queue.len()
+        );
+        self.screen.borrow_mut().set_assessments(stored);
+        self.render();
+        self.assess_next(AssessmentJob {
+            ticket,
+            provider,
+            key,
+            queue: AssessmentQueue::new(queue),
+        });
+    }
+
+    /// 残りの PR の判定を、[`ASSESSMENT_CONCURRENCY`] 件ずつ別スレッドで頼む。残りが無ければ終える。
+    fn assess_next(self: &Rc<Self>, mut job: AssessmentJob) {
+        if !self.runs.borrow().is_current(job.ticket) {
+            return;
+        }
+        let chunk = job
+            .queue
+            .next_chunk(ASSESSMENT_CONCURRENCY, self.assessor.is_some());
+        let (Some(chunk), Some(assessor)) = (chunk, self.assessor.clone()) else {
+            let first_error = job.queue.into_first_error();
+            let error = self.runs.borrow_mut().finish(job.ticket, first_error);
+            if let Some(error) = error {
+                self.notify(&SettingsNotice::AiAssessmentFailed {
+                    provider: job.provider,
+                    error,
+                });
+            }
+            return;
+        };
+        let today = chrono::Local::now().format("%Y/%m/%d").to_string();
+        let (provider, key) = (job.provider, job.key.clone());
+        self.background.run(
+            async move {
+                let results = futures_util::future::join_all(chunk.iter().map(|(_, pending)| {
+                    assessor.assess(provider, &key, &pending.input, &today, REASON_LANGUAGE)
+                }))
+                .await;
+                chunk.into_iter().zip(results).collect::<Vec<_>>()
+            },
+            move |results| with_view(|view| view.assessed(job, results)),
+        );
+    }
+
+    /// 判定が届いた。保存して一覧に出し、残りを頼む。ほかの PR でも同じ結果になる失敗なら、残りを頼まない。
+    /// PR の内容が原因の失敗は、指紋と一緒に保存する（内容が変わるまで頼み直さない）。
+    fn assessed(
+        self: &Rc<Self>,
+        mut job: AssessmentJob,
+        results: Vec<(
+            (String, PendingAssessment),
+            Result<Assessment, AssessmentError>,
+        )>,
+    ) {
+        if !self.runs.borrow().is_current(job.ticket) {
+            return;
+        }
+        let (now, _) = clock();
+        let received = job.queue.receive(results);
+        let mut assessed = Vec::new();
+        for ((pull_request_id, pending), assessment) in received.assessed {
+            self.snapshots.save_assessment(AssessmentRecord {
+                pull_request_id: pull_request_id.clone(),
+                stored: StoredAssessment {
+                    fingerprint: pending.fingerprint,
+                    assessment: assessment.clone(),
+                },
+                provider: job.provider,
+                model: model(job.provider).to_owned(),
+                assessed_at: now,
+            });
+            assessed.push((pull_request_id, assessment));
+        }
+        for (pull_request_id, pending) in received.failed {
+            self.snapshots
+                .save_assessment_failure(AssessmentFailureRecord {
+                    pull_request_id,
+                    fingerprint: pending.fingerprint,
+                    provider: job.provider,
+                    model: model(job.provider).to_owned(),
+                    failed_at: now,
+                });
+        }
+        self.screen.borrow_mut().set_assessments(assessed);
+        self.render();
+        self.assess_next(job);
     }
 
     fn open_token_dialog(&self, failed_accounts: &[String]) {
@@ -392,7 +604,7 @@ impl PullRequestsView {
         let groups = screen.groups();
         let content = screen.content(&groups);
         let rows = if content == Content::List {
-            build_rows(&groups, now, offset)
+            build_rows_with_assessments(&groups, screen.assessments(), now, offset)
         } else {
             Vec::new()
         };
@@ -602,6 +814,25 @@ fn to_ui_row(row: &ListRow) -> ListRowData {
             indent: i32::try_from(card.indent).unwrap_or(0),
             connected_levels: i32::try_from(card.connected_levels).unwrap_or(0),
             is_draft: card.is_draft,
+            assessed: card.assessment.is_some(),
+            urgent: card
+                .assessment
+                .as_ref()
+                .is_some_and(|assessment| assessment.urgency == Urgency::Urgent),
+            priority: match card
+                .assessment
+                .as_ref()
+                .map(|assessment| assessment.priority)
+            {
+                Some(Priority::High) => PriorityKind::High,
+                Some(Priority::Medium) | None => PriorityKind::Medium,
+                Some(Priority::Low) => PriorityKind::Low,
+            },
+            assessment_reason: card
+                .assessment
+                .as_ref()
+                .map(|assessment| assessment.reason.as_str().into())
+                .unwrap_or_default(),
             ..ListRowData::default()
         },
     }
@@ -726,37 +957,43 @@ mod tests {
         assert!(!to_ui_relative(None).known);
     }
 
+    fn sample_pull_request() -> tell_core::github::PullRequest {
+        tell_core::github::PullRequest {
+            id: "PR_1".into(),
+            number: 1,
+            owner: tell_core::github::Owner {
+                login: "org".into(),
+                html_url: String::new(),
+                avatar_url: None,
+            },
+            repository: tell_core::github::Repository {
+                name: "app".into(),
+                html_url: String::new(),
+            },
+            author: tell_core::github::PullRequestUser {
+                name: "alice".into(),
+                html_url: String::new(),
+                avatar_url: String::new(),
+            },
+            assignees: Vec::new(),
+            reviewers: Vec::new(),
+            title: "title".into(),
+            html_url: String::new(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            source_branch: "feature".into(),
+            target_branch: "main".into(),
+            status_checks: None,
+            is_draft: false,
+            body: String::new(),
+            review_comments: Vec::new(),
+        }
+    }
+
     #[test]
     fn draft_flag_is_passed_to_the_screen() {
         let row = |is_draft: bool| {
-            let mut pull_request = tell_core::github::PullRequest {
-                id: "PR_1".into(),
-                number: 1,
-                owner: tell_core::github::Owner {
-                    login: "org".into(),
-                    html_url: String::new(),
-                    avatar_url: None,
-                },
-                repository: tell_core::github::Repository {
-                    name: "app".into(),
-                    html_url: String::new(),
-                },
-                author: tell_core::github::PullRequestUser {
-                    name: "alice".into(),
-                    html_url: String::new(),
-                    avatar_url: String::new(),
-                },
-                assignees: Vec::new(),
-                reviewers: Vec::new(),
-                title: "title".into(),
-                html_url: String::new(),
-                created_at: String::new(),
-                updated_at: String::new(),
-                source_branch: "feature".into(),
-                target_branch: "main".into(),
-                status_checks: None,
-                is_draft: false,
-            };
+            let mut pull_request = sample_pull_request();
             pull_request.is_draft = is_draft;
             to_ui_row(&ListRow::PullRequest(Box::new(
                 tell_core::pull_request_list::view::pull_request_card(&pull_request, 0, 0),
@@ -764,5 +1001,40 @@ mod tests {
         };
         assert!(row(true).is_draft);
         assert!(!row(false).is_draft);
+    }
+
+    #[test]
+    fn assessment_is_passed_to_the_screen() {
+        let card = |assessment: Option<Assessment>| {
+            let mut card =
+                tell_core::pull_request_list::view::pull_request_card(&sample_pull_request(), 0, 0);
+            card.assessment = assessment;
+            to_ui_row(&ListRow::PullRequest(Box::new(card)))
+        };
+        let none = card(None);
+        assert!(!none.assessed);
+        assert!(!none.urgent);
+        assert_eq!(none.assessment_reason, "");
+
+        for (urgency, priority, urgent, kind) in [
+            (Urgency::Urgent, Priority::High, true, PriorityKind::High),
+            (
+                Urgency::Normal,
+                Priority::Medium,
+                false,
+                PriorityKind::Medium,
+            ),
+            (Urgency::Normal, Priority::Low, false, PriorityKind::Low),
+        ] {
+            let row = card(Some(Assessment {
+                urgency,
+                priority,
+                reason: "Release blocker".to_owned(),
+            }));
+            assert!(row.assessed);
+            assert_eq!(row.urgent, urgent);
+            assert_eq!(row.priority, kind);
+            assert_eq!(row.assessment_reason, "Release blocker");
+        }
     }
 }

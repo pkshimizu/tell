@@ -37,8 +37,8 @@ pub fn has_key(
     }
 }
 
-/// `provider` のキーを読む（AI の機能で使う）。無効にしている・キーが無いときは `None`。
-#[allow(dead_code)] // AI の機能（#161 など）で使う
+/// `provider` のキーを読む（AI の機能で使う。#161 の PR の判定など）。無効にしている・キーが無いときは
+/// `None`。
 pub fn active_key(
     shared: &SharedSettings,
     credentials: &dyn CredentialStore,

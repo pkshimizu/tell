@@ -26,7 +26,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # GitHub の API との通信（#216）。TLS は rustls。応答の JSON は tell-core で読むので json は入れない
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+# sync: スナップショットのスレッドから判定の計画を受け取る（#161。oneshot）
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 # 資格情報の保存（#216）。v1 で macOS は Keychain、Windows は資格情報マネージャーを使う
 keyring = "4"

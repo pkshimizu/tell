@@ -20,6 +20,9 @@ export component TooltipBubble inherits Rectangle {
             text: root.text;
             color: Theme.tooltip-text;
             font-size: Theme.caption-size;
+            // 長い文（AI の判定の理由など）は折り返す
+            wrap: word-wrap;
+            max-width: 360px;
         }
     }
 }
