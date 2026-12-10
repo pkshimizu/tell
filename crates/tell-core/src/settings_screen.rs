@@ -6,6 +6,7 @@
 
 use crate::ai::{AiKeyError, AiProvider};
 use crate::github::{self, GitHubError, OtherError};
+use crate::language::Language;
 use crate::pull_request_list::{Timestamp, format_date_time, parse_timestamp};
 use crate::pull_request_priority::AssessmentError;
 use crate::settings::{Account, GithubSettings, OwnerInfo, Repository, SettingsError};
@@ -109,17 +110,19 @@ pub fn other_error_detail(error: &OtherError) -> String {
     }
 }
 
-/// PAT の有効期限の表示（`YYYY/MM/DD HH:mm:ss`）。期限が無ければ `None`（画面では「No expires」）。
+/// PAT の有効期限の表示（書式は言語ごと。[`format_date_time`]）。期限が無ければ `None`（画面では
+/// 「No expires」）。
 ///
 /// `utc_offset_of` は、その時刻のローカルのタイムゾーンの UTC からの差（秒）を返す。読めない日時は
 /// そのまま出す。
 pub fn format_expiration(
     expired_at: Option<&str>,
     utc_offset_of: impl Fn(Timestamp) -> i32,
+    language: Language,
 ) -> Option<String> {
     let text = expired_at?;
     Some(match parse_timestamp(text) {
-        Some(timestamp) => format_date_time(timestamp, utc_offset_of(timestamp)),
+        Some(timestamp) => format_date_time(timestamp, utc_offset_of(timestamp), language),
         None => text.to_owned(),
     })
 }
@@ -547,13 +550,17 @@ mod tests {
     fn formats_expiration_in_local_time() {
         let jst = |_| 9 * 3600;
         assert_eq!(
-            format_expiration(Some("2027-01-01T00:00:00.000Z"), jst).as_deref(),
+            format_expiration(Some("2027-01-01T00:00:00.000Z"), jst, Language::Japanese).as_deref(),
             Some("2027/01/01 09:00:00")
         );
-        assert_eq!(format_expiration(None, jst), None);
+        assert_eq!(
+            format_expiration(Some("2027-01-01T00:00:00.000Z"), jst, Language::English).as_deref(),
+            Some("Jan 1, 2027 09:00:00")
+        );
+        assert_eq!(format_expiration(None, jst, Language::English), None);
         // 読めない日時はそのまま
         assert_eq!(
-            format_expiration(Some("someday"), jst).as_deref(),
+            format_expiration(Some("someday"), jst, Language::Japanese).as_deref(),
             Some("someday")
         );
     }

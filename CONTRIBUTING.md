@@ -44,7 +44,7 @@ ui/
 ├── components/         # 自前の部品（ボタン・入力欄・モーダル・トーストなど）
 ├── icons/              # アイコンの SVG
 ├── screens/            # 画面（components/ の部品と theme.slint だけを使う）
-└── translations/       # 翻訳の .po（#132。置くと build.rs が組み込む）
+└── translations/       # 翻訳の .po（#132。build.rs が組み込む。「翻訳（英語 / 日本語）」）
 assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
 packaging/macos/        # .app の組み立て（build-app.sh）と Velopack のパッケージ作り（pack.sh）
 ├── mas/                # Mac App Store 版の .pkg 作り（build-pkg.sh）
@@ -118,6 +118,53 @@ macOS の開発のビルドでは、起動したときに Keychain へのアク�
 置いた Keychain の項目は、置いたアプリの署名に結び付くため、ビルドし直して署名（開発のビルドでは
 ad-hoc の署名）が変わると、別のアプリとして扱われる。「常に許可」を選べば続けて使える。リリースの
 ビルドは同じ証明書で署名するので、更新しても求められない。
+
+### 翻訳（英語 / 日本語）
+
+画面の言語は、設定の画面の General の「Language」（System / English / 日本語）で選ぶ（#132）。選んだ
+言語は `settings.json` の `language`（`system` / `en` / `ja`）に保存し、`slint::select_bundled_translation`
+で再起動せずに切り替える（`crates/tell-app/src/language.rs`）。System のときは OS の言語が日本語なら
+日本語、それ以外は英語にする（`crates/tell-core/src/language.rs`）。
+
+- 画面の文言は、英語で `.slint` の `@tr()` に書く。英語は元の文言なので訳を持たない
+- 訳は `ui/translations/ja/LC_MESSAGES/tell-app.po` に置き、build.rs が実行ファイルに組み込む。訳の
+  文脈（`msgctxt`）は、`@tr()` を書いた component / global の名前になる（同じ文言でも、別の component
+  なら別に訳す）
+- Rust からは文言を渡さず、「種類 + 値」を渡して画面の側で `@tr()` にする（トースト・相対時刻など）。
+  日時の書式（PAT の有効期限）は、Rust で言語に合わせて作る（`format_date_time`）
+- Debug の画面（開発のビルドだけ）は訳さない
+
+`@tr()` の文言を足す・変えたら、`.pot` を作り直して `.po` を更新する。要るもの:
+`slint-tr-extractor`（`slint` と同じ版）と gettext（`msgmerge`）。
+
+```bash
+# 初回のみ（macOS の gettext は Homebrew で入れる）
+$ cargo install slint-tr-extractor --version 1.19.1 --locked
+$ brew install gettext
+
+# 1. @tr() から .pot を作る（作った .pot はコミットしない。target/ の下に置く）
+$ mkdir -p target/i18n
+$ slint-tr-extractor -d tell-app --package-name tell -o target/i18n/tell-app.pot $(find ui -name '*.slint' | sort)
+
+# 2. .po を更新する。足した文言は msgstr が空で入り、使われなくなった文言は #~ になる
+$ msgmerge --update --backup=none --no-location --no-fuzzy-matching \
+    ui/translations/ja/LC_MESSAGES/tell-app.po target/i18n/tell-app.pot
+$ msgattrib --no-obsolete -o ui/translations/ja/LC_MESSAGES/tell-app.po \
+    ui/translations/ja/LC_MESSAGES/tell-app.po
+
+# 3. msgstr が空のところを訳す（{} の数は元の文言とそろえる）
+
+# 4. 訳の抜けが無いことを確かめる（cargo test --workspace にも含まれる。CI でも動く）
+$ cargo test -p tell-app translations
+```
+
+4 のテスト（`crates/tell-app/src/translations.rs`）は、`ui/` の `@tr()` のすべてに、空でも fuzzy でも
+ない訳があること、`{}` の数が合うこと、使われなくなった訳が残っていないことを確かめる。失敗したら、
+出てきた場所の文言を 1〜3 の手順で直す。
+
+言語を足すときは、`msginit` で `ui/translations/<言語>/LC_MESSAGES/tell-app.po` を作り、
+`tell_core::language` の `LanguageSetting` と `Language`、設定の画面の選択肢、`translations.rs` の
+`LANGUAGES` に足す。
 
 ### macOS の .app を組み立てる
 

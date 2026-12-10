@@ -5,7 +5,7 @@
 //! ファイル全体の読み込みに失敗する。そのとき、登録したアカウント・リポジトリを失わないよう、項目ごとに
 //! 読み直す（#216）。
 //!
-//! - テーマ・並べ替え・更新の間隔・ウィンドウの状態: 読めない項目だけを既定の値（ウィンドウは無し）にする
+//! - テーマ・言語・並べ替え・更新の間隔・ウィンドウの状態: 読めない項目だけを既定の値（ウィンドウは無し）にする
 //! - アカウント: `id` か `login` が無いものは取り出さない。`html_url` が無ければ `login` から作る。
 //!   同じ `id` か同じ `login` が続いたら、最初のものだけを取り出す
 //! - オーナー・リポジトリ: `login` / `name` が無いものは取り出さない。`html_url` が無ければ作る
@@ -68,6 +68,7 @@ pub fn recover_settings(json: &str) -> Result<RecoveredSettings, RecoverError> {
             accounts: recovery.accounts(root),
         },
         theme: recovery.field(root, "theme", "theme"),
+        language: recovery.field(root, "language", "language"),
         pull_requests: recovery.pull_requests(root),
         ai: recovery.ai(root),
         window: recovery.optional::<WindowState>(root, "window", "window"),
@@ -306,6 +307,7 @@ fn github_url(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::LanguageSetting;
     use crate::settings::{ReloadInterval, ThemeMode};
 
     /// serde では読めない（`html_url` の欠け・知らないテーマ・範囲外の間隔）が、アカウントと
@@ -338,6 +340,7 @@ mod tests {
         ]
       },
       "theme": "purple",
+      "language": "ja",
       "pull_requests": { "sort_by": "author", "sort_order": "sideways", "reload_interval": 7 },
       "window": { "width": "wide" },
       "ai": { "anthropic": { "enabled": true }, "openai": { "enabled": "yes" } },
@@ -397,6 +400,7 @@ mod tests {
         let settings = &recovered.settings;
         assert_eq!(settings.theme, ThemeMode::System);
         // 読める項目は残す
+        assert_eq!(settings.language, LanguageSetting::Japanese);
         assert_eq!(settings.pull_requests.sort_by, SortKey::Author);
         assert_eq!(settings.pull_requests.sort_order, SortOrder::Desc);
         assert_eq!(settings.pull_requests.reload_interval, ReloadInterval::Five);
@@ -409,6 +413,20 @@ mod tests {
             Some(ElectronImport {
                 imported_at: "2026-12-02T00:00:00.000Z".into()
             })
+        );
+    }
+
+    #[test]
+    fn unreadable_language_becomes_system() {
+        let recovered = recover_settings(r#"{ "theme": "purple", "language": 5 }"#).unwrap();
+        assert_eq!(recovered.settings.language, LanguageSetting::System);
+        assert!(
+            recovered
+                .issues
+                .iter()
+                .any(|issue| issue.starts_with("language:")),
+            "{:?}",
+            recovered.issues
         );
     }
 

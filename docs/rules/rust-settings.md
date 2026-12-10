@@ -57,6 +57,43 @@ major の指摘になり、`SharedSettings` に寄せて直した。同じ誤り
   重ねて残さなくてよい。`Skipped` は `SharedSettings` では debug でしか残らないので、残したいときは
   呼ぶ側で warn にする（`window_state::store_state` を参照）。
 
+## 依存するものを消したら、結びつく設定の値もそろえる
+
+設定の値が、設定の外にあるもの（資格情報の保存場所の AI のキーや PAT など）があることを前提にして
+いるとき、そのものを消す処理で、結びつく設定の値も `update` / `try_update` でそろえる（例: キーを
+消したら `enabled` を `false` にする）。アカウント（`github.accounts`）やリポジトリ（`repositories`）は
+`settings.json` の中にあるので、設定の外のものではない。設定の中どうしの依存（アカウントを消したら、
+それに結びつくリポジトリも消す など）は、`try_update` の 1 回の中でそろえる。
+
+- 画面の表示の条件（`enabled && has-key` など）だけで取り繕わない。保存されている値が食い違ったまま
+  残り、あとで依存するものを足し直したときに、利用者が触れていない設定が勝手に戻る。
+- そろえた設定の保存の結果も `check_saved` で確かめる。依存するものを消せなかったときは、設定を
+  変えない（消す → 設定をそろえる、の順にする）。
+- テストでは、「有効のまま依存するものを消すと、保存された `settings.json` の値もそろう」ことと、
+  「依存するものを足し直しても、設定が勝手に戻らない」ことを確かめる。消せなかったときに設定を
+  変えないことも確かめる。
+
+PR #264（#159、AI の API キーの保存）の最初の版は、キーを消しても `settings.json` の `ai.*.enabled` が
+`true` のまま残り、画面のスイッチだけが `enabled && has-key` で切れて見えていた。そのため、次にキーを
+保存すると、スイッチに触れていないのに有効に戻った。レビューで minor の指摘（#2）になり、次のように
+直した（まだ main に無い PR #264 のコードで、PR #264 がマージされると
+`crates/tell-app/src/ai_settings.rs` の `delete_key` に入る）。
+
+```rust
+// ✅ Good（PR #264 で直したあとの ai_settings::delete_key）: キーを消せたら、enabled も false にして保存する
+credentials
+    .delete(ai_service(provider), AI_ACCOUNT)
+    .map_err(|error| credential_failed(&error))?; // 消せなければ設定は変えない
+Ok(match set_enabled(shared, provider, false) {  // SharedSettings::update + check_saved
+    Ok(()) => SettingsNotice::AiKeyDeleted { provider },
+    Err(notice) => notice, // SettingsNotSaved
+})
+
+// ❌ Bad: キーだけを消し、表示は `checked: enabled && has-key` で切れて見せる。
+// settings.json は enabled: true のままなので、キーを保存し直すと勝手に有効に戻る
+credentials.delete(ai_service(provider), AI_ACCOUNT)?;
+```
+
 ## ほかの画面の変更に追従する
 
 - ほかの画面での変更を表示に反映するときは、`subscribe` で知らせを受ける。起動のときに `get()` /

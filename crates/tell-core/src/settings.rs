@@ -15,6 +15,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::ai::AiSettings;
+use crate::language::LanguageSetting;
 use crate::window_state::WindowState;
 
 /// `settings.json` の中身。
@@ -23,6 +24,8 @@ use crate::window_state::WindowState;
 pub struct Settings {
     pub github: GithubSettings,
     pub theme: ThemeMode,
+    /// 画面の言語（#132）。無ければ System（OS の言語に従う）
+    pub language: LanguageSetting,
     pub pull_requests: PullRequestSettings,
     /// AI の API の有効 / 無効（#159）。API キーは資格情報の保存場所に置き、ここには入れない
     pub ai: AiSettings,
@@ -856,6 +859,7 @@ mod tests {
         let settings = Settings::default();
         assert!(settings.github.accounts.is_empty());
         assert_eq!(settings.theme, ThemeMode::System);
+        assert_eq!(settings.language, LanguageSetting::System);
         assert_eq!(settings.pull_requests.sort_by, SortKey::UpdatedAt);
         assert_eq!(settings.pull_requests.sort_order, SortOrder::Desc);
         assert_eq!(settings.pull_requests.reload_interval.minutes(), 5);
@@ -879,6 +883,7 @@ mod tests {
     fn round_trips_through_json_without_tokens() {
         let mut settings = Settings {
             theme: ThemeMode::Dark,
+            language: LanguageSetting::Japanese,
             pull_requests: PullRequestSettings {
                 sort_by: SortKey::Author,
                 sort_order: SortOrder::Asc,
@@ -902,6 +907,7 @@ mod tests {
         let json = serde_json::to_string_pretty(&settings).unwrap();
         assert!(!json.to_lowercase().contains("token"), "{json}");
         assert!(json.contains(r#""theme": "dark""#), "{json}");
+        assert!(json.contains(r#""language": "ja""#), "{json}");
         assert!(json.contains(r#""sort_by": "author""#), "{json}");
         assert!(json.contains(r#""reload_interval": 15"#), "{json}");
         assert_eq!(serde_json::from_str::<Settings>(&json).unwrap(), settings);

@@ -39,6 +39,8 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # 画面の骨組み（#217）
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 open = "5"
+# OS の言語（#132。言語の設定が System のとき）。Slint も同じ版を使っている
+sys-locale = "0.3"
 arboard = { version = "3", default-features = false }
 tempfile = "3"
 # 登録したアカウントの ID（#220）

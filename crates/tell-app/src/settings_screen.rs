@@ -15,6 +15,7 @@ use chrono::{Local, TimeZone};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use tell_core::ai::AiKeyError;
 use tell_core::github::{self, GitHubError};
+use tell_core::language::Language;
 use tell_core::pull_request_list::Timestamp;
 use tell_core::pull_request_priority::AssessmentError;
 use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
@@ -27,6 +28,7 @@ use tell_core::update::{UnsupportedReason, UpdateStatus, release_notes_version, 
 use crate::background::Background;
 use crate::credentials::{CredentialStore, Secret};
 use crate::github_client::GitHubClient;
+use crate::language;
 use crate::settings_actions;
 use crate::shared_settings::SharedSettings;
 use crate::{
@@ -547,9 +549,11 @@ impl SettingsScreen {
         state.set_reload_interval_index(
             i32::try_from(settings.pull_requests.reload_interval.index()).unwrap_or(2),
         );
+        // 有効期限の書式は言語に合わせる（言語を変えると、ここが呼ばれて入れ直す）
         state.set_accounts(ModelRc::new(VecModel::from(account_items(
             settings,
             local_utc_offset,
+            language::current(settings),
         ))));
         // 開いているダイアログのアカウントが消えたら閉じる
         let closed = self
@@ -706,6 +710,7 @@ fn format_local_time(seconds: i64) -> Option<String> {
 fn account_items(
     settings: &Settings,
     utc_offset_of: impl Fn(Timestamp) -> i32 + Copy,
+    language: Language,
 ) -> Vec<AccountItem> {
     settings
         .github
@@ -732,7 +737,7 @@ fn account_items(
                 name: account.name.clone().unwrap_or_default().into(),
                 html_url: account.html_url.clone().into(),
                 avatar_url: account.avatar_url.clone().unwrap_or_default().into(),
-                expires: format_expiration(account.expired_at.as_deref(), utc_offset_of)
+                expires: format_expiration(account.expired_at.as_deref(), utc_offset_of, language)
                     .unwrap_or_default()
                     .into(),
                 repositories: ModelRc::new(VecModel::from(repositories)),
@@ -1318,13 +1323,18 @@ mod tests {
                 )
                 .unwrap();
         }
-        let items = account_items(&settings, |_| 0);
+        let items = account_items(&settings, |_| 0, Language::Japanese);
         assert_eq!(items.len(), 1);
         let item = &items[0];
         assert_eq!(item.login, "alice");
         assert_eq!(item.name, "");
         assert_eq!(item.avatar_url, "");
         assert_eq!(item.expires, "2027/01/01 00:00:00");
+        // 有効期限の書式は言語に合わせる
+        assert_eq!(
+            account_items(&settings, |_| 0, Language::English)[0].expires,
+            "Jan 1, 2027 00:00:00"
+        );
         let repositories: Vec<_> = item
             .repositories
             .iter()

@@ -1,5 +1,5 @@
-// 設定の画面の General（テーマとアップデート）。Electron 版の settings/index.tsx・
-// theme-toggle.tsx・update-card.tsx と同じ文言。
+// 設定の画面の General（テーマ・言語・アップデート）。テーマとアップデートは Electron 版の
+// settings/index.tsx・theme-toggle.tsx・update-card.tsx と同じ文言。言語（#132）は Rust の language.rs。
 import { TScrollView, TCard, TBox } from "../../components/surface.slint";
 import { TText, TextVariant } from "../../components/text.slint";
 import { TRadioGroup } from "../../components/form.slint";
@@ -47,6 +47,31 @@ export component GeneralSettings {
                     text: root.theme-mode == ThemeMode.light ? @tr("Use light theme with bright background")
                         : root.theme-mode == ThemeMode.dark ? @tr("Use dark theme with dark background")
                         : @tr("Automatically switch theme based on system settings");
+                }
+            }
+        }
+
+        TCard {
+            content-spacing: 16px;
+            TText {
+                text: @tr("Language");
+                variant: TextVariant.subtitle;
+            }
+
+            // 言語の名前は、どの言語で表示していてもその言語の書き方で出す（訳さない）
+            TRadioGroup {
+                model: [@tr("System"), "English", "日本語"];
+                current-index: SettingsState.language-index;
+                selected(index) => {
+                    SettingsState.select-language(index);
+                }
+            }
+
+            TBox {
+                TText {
+                    text: SettingsState.language-index == 1 ? @tr("Show tell in English")
+                        : SettingsState.language-index == 2 ? @tr("Show tell in Japanese")
+                        : @tr("Automatically use Japanese if the system language is Japanese, otherwise English");
                 }
             }
         }
