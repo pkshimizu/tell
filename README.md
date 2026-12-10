@@ -237,7 +237,7 @@ tell is open source software licensed under the MIT License. See the LICENSE fil
 - In-app updates powered by [Velopack](https://velopack.io)
 - Icons from [Material Design Icons](https://fonts.google.com/icons) (Apache License 2.0)
 - The bell in the app icon is from [Phosphor Icons](https://phosphoricons.com)
-  ([MIT License](https://github.com/phosphor-icons/core/blob/main/LICENSE))
+  (Copyright (c) 2023 Phosphor Icons, [MIT License](https://github.com/phosphor-icons/core/blob/main/LICENSE))
 
 ---
 
