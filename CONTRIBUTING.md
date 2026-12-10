@@ -45,7 +45,9 @@ ui/
 ├── icons/              # アイコンの SVG
 ├── screens/            # 画面（components/ の部品と theme.slint だけを使う）
 └── translations/       # 翻訳の .po（#132。build.rs が組み込む。「翻訳（英語 / 日本語）」）
-assets/                 # アイコン（SVG / PNG / icns / ico。#189 で差し替える）
+assets/                 # アイコン（icns / ico / PNG。scripts/generate-icons.sh で作る）
+design/                 # アイコンのデザイン（app-icon.pen）と書き出した PNG（exports/）
+scripts/                # アイコンの生成（generate-icons.sh）
 packaging/macos/        # .app の組み立て（build-app.sh）と Velopack のパッケージ作り（pack.sh）
 ├── mas/                # Mac App Store 版の .pkg 作り（build-pkg.sh）
 packaging/windows/      # Velopack のパッケージ作り（pack.ps1）
@@ -165,6 +167,31 @@ $ cargo test -p tell-app translations
 言語を足すときは、`msginit` で `ui/translations/<言語>/LC_MESSAGES/tell-app.po` を作り、
 `tell_core::language` の `LanguageSetting` と `Language`、設定の画面の選択肢、`translations.rs` の
 `LANGUAGES` に足す。
+
+### アイコンを更新する
+
+アイコンのデザインは `design/app-icon.pen`（Pencil）にある。1024×1024 のフレームが 2 つあり、同じベルの
+部品（`Bell Mark`）を共有している。
+
+- `icon-full`（`design/exports/icon-full-1024.png`）: 余白なしのフルサイズ。Windows の `.ico`、ウィンドウの
+  アイコン、README・LP のロゴ、App Store の掲載用に使う
+- `icon-macos`（`design/exports/icon-macos-1024.png`）: Apple のガイドラインに沿った余白付き（824px の
+  角丸四角を中央に置き、周り 100px は透明）。macOS の `.icns`（`.app`・Mac App Store 版・`vpk pack --icon`）
+  に使う
+
+```bash
+# 1. Pencil で design/app-icon.pen を編集する
+# 2. 2 つのフレームを 1024×1024 の PNG で design/exports/ に書き出す（ファイル名は上のとおり）
+# 3. アイコン一式を作り直す（macOS。magick は brew install imagemagick で入れる）
+$ scripts/generate-icons.sh
+```
+
+`scripts/generate-icons.sh` が作るもの（生成したファイルもコミットする。ビルドの時には作らない）:
+
+- `assets/icon.icns`: icon-macos から。16〜512 とそれぞれの @2x（1024px の `icon_512x512@2x.png` を含む）
+- `assets/icon.ico`: icon-full から。16 / 24 / 32 / 48 / 64 / 128 / 256
+- `assets/icon.png`: icon-full の 512px。Slint のウィンドウのアイコン（`ui/app-window.slint`）と README のロゴ
+- `site/images/icon.png`: icon-full の 512px。LP のロゴと favicon
 
 ### macOS の .app を組み立てる
 
