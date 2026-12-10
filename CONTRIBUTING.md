@@ -303,6 +303,43 @@ Apple Distribution の証明書と App Store 向けの Provisioning Profile で�
 Windows の実行ファイルのアイコンと版のリソースは、`crates/tell-app/build.rs` が `winresource` で埋め込む
 （`assets/icon.ico` と `Cargo.toml` の版）。
 
+### LP（site/）
+
+`site/` は LP（`https://tell.noncore.net/`）で、ビルドの無い静的なサイト（`index.html`・`style.css`・
+`app.js`・`images/`・`privacy.html`）。Cloudflare Pages で配信している（#251）。
+
+- **`main` への push で自動で反映される**。Cloudflare Pages が `main` の `site/` をそのまま配信する。
+  `main` のコミットに「Cloudflare Pages」のチェックが付き、その結果で反映を確かめられる。今は `site/` 以外だけを変えた push でもデプロイが
+  走る（変えたくなったら、Cloudflare Pages の設定のビルドのウォッチパスで `site/*` に絞る）
+- **プライバシーポリシー**（`site/privacy.html`。`https://tell.noncore.net/privacy.html`）は、App Store
+  Connect のプライバシーポリシーの URL に登録している（「Submitting to the Mac App Store」）。アプリが
+  送る・保存するものを変えたら、このページも直す。Cloudflare Pages は `/privacy.html` を `/privacy` に
+  転送するが、登録は `privacy.html` のアドレスのままでよい
+- 手元では `site/index.html` をブラウザで開いて確かめる（EN / JA の切り替えとスマートフォンの幅）
+
+Cloudflare Pages の設定（「Workers & Pages」の Pages のプロジェクト）:
+
+| 項目                   | 値                                                                   |
+| ---------------------- | -------------------------------------------------------------------- |
+| プロジェクト名         | `tell`（`https://tell-9xt.pages.dev/`。`tell.pages.dev` は使えない） |
+| つないだリポジトリ     | `pkshimizu/tell`（Cloudflare の GitHub App）                         |
+| Production branch      | `main`                                                               |
+| Framework preset       | なし                                                                 |
+| Build command          | なし                                                                 |
+| Build output directory | 空（Root directory のまま）                                          |
+| Root directory         | `site`                                                               |
+| カスタムドメイン       | `tell.noncore.net`（証明書は Cloudflare が自動で発行・更新する）     |
+
+DNS（`noncore.net` は GoDaddy の DNS。Cloudflare には移していない）:
+
+| タイプ | 名前   | 値                   |
+| ------ | ------ | -------------------- |
+| CNAME  | `tell` | `tell-9xt.pages.dev` |
+
+作り直すときの注意: Cloudflare の新しい画面の「アプリケーションを作成する」→「Git リポジトリから」は
+Workers を作る。Workers のカスタムドメインはドメインの DNS が Cloudflare にあることが要るので、Pages の
+プロジェクトを `https://dash.cloudflare.com/?to=/:account/pages/new/provider/github` から作る。
+
 ## Pull Request Guidelines
 
 1. **Branch Naming Convention**
@@ -377,8 +414,8 @@ the tag, the GitHub Release and the uploads are created automatically.
    `codesign --verify --deep --strict`, App Sandbox, no Velopack, version and build number) and
    uploads it to App Store Connect with `xcrun altool`. It is not attached to the GitHub Release
    (it is kept as the `macos-mas-build` artifact), and a failure there does not block the GitHub
-   Release. When the build has finished processing in App Store Connect, select it for the new
-   version and submit it for review by hand.
+   Release. Testing the build with TestFlight and submitting it for review are done by hand in App
+   Store Connect: see [Submitting to the Mac App Store](#submitting-to-the-mac-app-store).
 
 Notes:
 
@@ -405,6 +442,102 @@ Notes:
   retry the same version, rebuild it instead (see above).
 - A `Cargo.toml` change that does not bump the version (e.g. a dependency update) does not start a
   release. `package.json` is no longer the release version.
+
+### Submitting to the Mac App Store
+
+After step 4 of the Release Steps, the build is in App Store Connect, but it is not released until
+it passes App Review. How the `.pkg` is built is described in
+[Mac App Store 版の .pkg を作る](#mac-app-store-版の-pkg-を作る), and the secrets in
+[One-Time Setup](#one-time-setup).
+
+#### 1. Check that the build was uploaded
+
+- In the Release workflow run, check that the `package-mas` job succeeded. A failure there does not
+  block the GitHub Release, so the run can look green on the GitHub Release side while the upload
+  to App Store Connect failed. Read the `xcrun altool` output in the job log.
+- In App Store Connect, open the app and the **TestFlight** tab, and wait until the build (version
+  `{version}`, build number = the workflow's run number) has finished processing.
+- **"Missing required icon" (90236)**: the upload of 0.3.0 failed with this error because
+  `assets/icon.icns` had no 1024px image. The new icon
+  ([#189](https://github.com/pkshimizu/tell/issues/189)) includes it (`icon_512x512@2x.png`, made by
+  `scripts/generate-icons.sh`; see [アイコンを更新する](#アイコンを更新する)), so builds from a
+  release after it should pass. If the error appears again, check that the icon set still has the
+  1024px image:
+
+  ```bash
+  $ iconutil -c iconset -o /tmp/tell.iconset assets/icon.icns
+  $ sips -g pixelWidth -g pixelHeight /tmp/tell.iconset/icon_512x512@2x.png
+  ```
+
+  Fix the problem on `main` and make the next release; its run uploads the build with a larger
+  build number (run number). Upload by hand only when CI cannot be used (see
+  [Mac App Store 版の .pkg を作る](#mac-app-store-版の-pkg-を作る) for `BUILD_NUMBER`).
+
+#### 2. Fill in the app information (first submission only)
+
+These are kept for later versions; update them when they change.
+
+| Item                     | Value                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------- |
+| Support URL              | `https://tell.noncore.net/`                                                               |
+| Privacy Policy URL       | `https://tell.noncore.net/privacy.html` (`site/privacy.html`; see [LP（site/）](#lpsite)) |
+| Category                 | Developer Tools (the same as `LSApplicationCategoryType` in the Info.plist)               |
+| Screenshots              | 16:10, 1280×800 or larger (e.g. 1280×800, 1440×900, 2560×1600, 2880×1800)                 |
+| Description and keywords | The README's Features and the LP (`site/index.html`) can be used as the base              |
+| App icon                 | Taken from the build (`assets/icon.icns`)                                                 |
+| Age rating, App Privacy  | Answer the questionnaires. `site/privacy.html` states that tell does not collect any data |
+
+- **Export compliance** is already answered by the build: `packaging/macos/mas/build-pkg.sh` sets
+  `ITSAppUsesNonExemptEncryption` to `false` in the Info.plist (tell uses encryption only for HTTPS,
+  with rustls through `reqwest`), so App Store Connect does not ask about encryption for each
+  build. If App Store Connect still asks, check that the Info.plist in the uploaded `.pkg` has the
+  key (the `macos-mas-build` artifact).
+- The bundle ID is `net.noncore.tell` and the app's numeric Apple ID is the `ASC_APP_APPLE_ID`
+  secret.
+
+#### 3. Test the build with TestFlight
+
+Before submitting, install the build with TestFlight (Mac) on a Mac **other than** the one used for
+development (so that no development build or settings are left on it):
+
+1. In the **TestFlight** tab, add the build to an internal testing group and add yourself as a
+   tester.
+2. On the other Mac, uninstall tell if the GitHub Releases version is installed (both versions have
+   the same bundle ID), install the **TestFlight** app from the Mac App Store, accept the
+   invitation and install tell.
+3. Check:
+   - tell launches, and the app icon is the bell.
+   - **GitHub**: add an account with a Personal Access Token, select repositories and see the pull
+     requests. The token is saved in the Keychain (this can only be checked with a build signed with
+     the App Store or development certificate, not with `ADHOC=1`).
+   - **Settings are saved**: change the theme and the repositories, quit tell and launch it again.
+     The settings are kept and are stored under `~/Library/Containers/net.noncore.tell/Data/`.
+   - **Settings → General** shows "Updates are delivered through the Mac App Store." and does not
+     check for updates with Velopack.
+   - The settings of the Electron version are not imported.
+
+If something is wrong, fix it on `main` and make the next release; do not submit the build.
+
+#### 4. Submit for review
+
+1. In the **Distribution** tab (labeled **App Store** in older versions of App Store Connect),
+   create a new macOS version with the version number of the release (`{version}`, the same as
+   `Cargo.toml`).
+2. In the **Build** section of that version, select the build tested with TestFlight.
+3. Fill in **What's New in This Version** (not needed for the first version), check the other
+   information and choose **Add for Review**, then submit it.
+4. Choose how to release it after approval (automatically or manually).
+
+**If the review is rejected**, read the reasons in App Store Connect (the message from App Review).
+
+- **Rejected because of the app** (a crash, a missing feature, a Sandbox problem, etc.): fix it on
+  `main` and make the next release (`patch`). Its run uploads a new build with a larger build number
+  and the new version number. Set the App Store version's number to the new release, select the new
+  build, test it with TestFlight and submit it again.
+- **Rejected because of the metadata** (screenshots, description, URLs, etc.): fix the information
+  in App Store Connect and submit the same build again. No new release is needed.
+- If the reviewer's point is unclear or seems mistaken, reply to the message in App Store Connect
+  before changing anything.
 
 ### Release Artifacts
 

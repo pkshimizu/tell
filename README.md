@@ -39,6 +39,23 @@ tell is a desktop application that helps you stay on top of your GitHub activiti
 
 ## 📥 Installation
 
+See the [tell website](https://tell.noncore.net/) for an overview and the download links.
+
+### Mac App Store
+
+The Mac App Store version is **coming soon**. It is installed and updated through the App Store.
+
+Before choosing it, note the differences from the version on GitHub Releases:
+
+- **The two versions do not share settings.** The Mac App Store version runs in the App Sandbox
+  and keeps its settings in `~/Library/Containers/net.noncore.tell/`. Register your GitHub accounts
+  and select the repositories again.
+- **It cannot import the settings of the Electron version.** The App Sandbox does not allow it to
+  read them, so [Upgrading from the Electron Version](#upgrading-from-the-electron-version-v02x-or-earlier)
+  applies only to the version on GitHub Releases.
+- **You cannot install both versions on the same Mac at the same time.** They have the same bundle
+  ID (`net.noncore.tell`). Uninstall one before installing the other.
+
 ### Download a Release
 
 Get the latest binaries from the [GitHub Releases](https://github.com/pkshimizu/tell/releases) page.
@@ -56,7 +73,9 @@ Get the latest binaries from the [GitHub Releases](https://github.com/pkshimizu/
 ### Upgrading from the Electron Version (v0.2.x or Earlier)
 
 tell v0.3.0 and later are a rewrite in Rust + [Slint](https://slint.dev). The Electron version
-(v0.2.x or earlier) cannot update itself to the new version, so install it by hand once:
+(v0.2.x or earlier) cannot update itself to the new version, so install it by hand once. This
+section applies to the version on GitHub Releases; the Mac App Store version does not import the
+settings of the Electron version (see [Mac App Store](#mac-app-store)).
 
 1. **Uninstall the Electron version.**
    - **macOS**: Quit tell and move `tell.app` from the `Applications` folder to the Trash.
@@ -88,6 +107,8 @@ in **Settings → General**. A new version is downloaded in the background, and 
 restart: choose **Restart now** to update immediately, or **Later** to install it when you quit
 tell. When updating from the previous version, only the difference is downloaded.
 
+- **The Mac App Store version** does not use Velopack. It is updated through the App Store, and
+  **Settings → General** says so.
 - **Builds from source** (`cargo run`, `cargo build`) do not receive updates. The reason is shown in
   **Settings → General**.
 
