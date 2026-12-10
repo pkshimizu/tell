@@ -21,6 +21,7 @@ use crate::ai::{
     ANTHROPIC_API_VERSION, AiKeyError, AiProvider, AiSettings, RequestHeader, classify_verification,
 };
 use crate::github::{CheckStatusState, PullRequest, ReviewStatus};
+use crate::language::Language;
 use crate::pull_request_history::{CheckRunState, PullRequestChange, changes};
 use crate::pull_request_list::{Timestamp, format_date_time};
 
@@ -301,7 +302,11 @@ fn recent_changes(history: &[(PullRequest, Timestamp)]) -> Vec<ChangeInput> {
         .flat_map(|pair| {
             let (previous, _) = &pair[0];
             let (current, fetched_at) = &pair[1];
-            let at = format!("{} UTC", format_date_time(*fetched_at, 0));
+            // AI に渡す時刻は画面の言語によらず、並べて比べやすい `YYYY/MM/DD HH:mm:ss` の形にする
+            let at = format!(
+                "{} UTC",
+                format_date_time(*fetched_at, 0, Language::Japanese)
+            );
             changes(Some(previous), current)
                 .into_iter()
                 .map(move |change| ChangeInput {
@@ -574,8 +579,8 @@ pub enum AssessmentError {
 ///
 /// キーが無効・権限が無い・レート制限・提供元の障害・通信の失敗は、ほかの PR でも同じ結果になるので、
 /// 続けて呼ばない（費用とレート制限を抑えるため。次の取得のときに、判定できなかった PR をまた頼む）。
-/// 断られた・応答が切れた・読めない・そのほかの HTTP の状態（400 など）は、その PR の内容によるので、
-/// 残りの PR は続ける。
+/// 断られた・応答が切れた・読めない・そのほかの HTTP の状態（400 など）は、その PR だけの失敗かも
+/// しれないので、残りの PR は続ける。
 pub fn stops_remaining(error: &AssessmentError) -> bool {
     match error {
         AssessmentError::Api(
@@ -595,15 +600,19 @@ pub fn stops_remaining(error: &AssessmentError) -> bool {
 /// 判定できなかった PR を、いつ頼み直すか（[`retry_of`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Retry {
-    /// PR の内容によらない失敗（キーが無効・権限が無い・レート制限・提供元の障害・通信の失敗・
-    /// タイムアウト）。次の取得のときに頼み直す
+    /// PR の内容が原因と言い切れない失敗（キーが無効・権限が無い・レート制限・提供元の障害・通信の
+    /// 失敗・そのほかの HTTP の状態）。次の取得のときに頼み直す
     NextFetch,
-    /// その PR の内容が原因の失敗（断られた・応答が切れた・読めない・400 などの HTTP の状態）。
+    /// その PR の内容が原因の失敗（2xx の応答で、断られた・応答が切れた・読めない）。
     /// 頼み直しても同じ結果になるので、PR が変わる（指紋が変わる）まで頼まない
     WhenChanged,
 }
 
 /// `error` で判定できなかった PR を、いつ頼み直すか。
+///
+/// [`AiKeyError::Http`] は想定していない状態をまとめて受ける種類で、PR の内容と関係ない失敗も入る
+/// （Anthropic はクレジットが足りないと 400、モデルが廃止されると 404 を返す）。状態のコードだけで
+/// 内容が原因と決めつけず（`docs/rules/transient-failures.md`）、次の取得のときに頼み直す。
 pub fn retry_of(error: &AssessmentError) -> Retry {
     match error {
         AssessmentError::Api(
@@ -612,11 +621,9 @@ pub fn retry_of(error: &AssessmentError) -> Retry {
             | AiKeyError::RateLimited
             | AiKeyError::Server { .. }
             | AiKeyError::Network { .. }
-            // Request Timeout は一時的な失敗
-            | AiKeyError::Http { status: 408 },
+            | AiKeyError::Http { .. },
         ) => Retry::NextFetch,
-        AssessmentError::Api(AiKeyError::Http { .. })
-        | AssessmentError::Refused
+        AssessmentError::Refused
         | AssessmentError::Truncated
         | AssessmentError::InvalidResponse { .. } => Retry::WhenChanged,
     }
@@ -1574,6 +1581,10 @@ mod tests {
                 detail: "offline".to_owned(),
             },
             AiKeyError::Http { status: 408 },
+            // クレジット不足（Anthropic は 400）やモデルの廃止（404）も、PR の内容によらない
+            AiKeyError::Http { status: 400 },
+            AiKeyError::Http { status: 404 },
+            AiKeyError::Http { status: 413 },
         ]
         .into_iter()
         .map(AssessmentError::Api)
@@ -1582,8 +1593,6 @@ mod tests {
 
     fn content_errors() -> Vec<AssessmentError> {
         vec![
-            AssessmentError::Api(AiKeyError::Http { status: 400 }),
-            AssessmentError::Api(AiKeyError::Http { status: 413 }),
             AssessmentError::Refused,
             AssessmentError::Truncated,
             AssessmentError::InvalidResponse {
