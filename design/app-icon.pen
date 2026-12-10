@@ -1,0 +1,132 @@
+{
+  "version": "2.26",
+  "children": [
+    {
+      "type": "page",
+      "id": "page",
+      "name": "ページ 1",
+      "children": [
+        {
+          "type": "frame",
+          "id": "kUubB",
+          "x": 0,
+          "y": -700,
+          "name": "Bell Mark",
+          "reusable": true,
+          "width": 600,
+          "height": 600,
+          "layout": "none",
+          "children": [
+            {
+              "type": "icon",
+              "id": "Z1YG8",
+              "x": 0,
+              "y": 0,
+              "name": "Bell Glyph",
+              "width": 600,
+              "height": 600,
+              "icon": "bell-fill",
+              "library": "phosphor",
+              "fill": "#FFFFFF"
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "eILrl",
+          "x": 0,
+          "y": 0,
+          "name": "icon-full",
+          "clip": true,
+          "width": 1024,
+          "height": 1024,
+          "fill": {
+            "type": "gradient",
+            "gradientType": "linear",
+            "enabled": true,
+            "rotation": 225,
+            "size": {
+              "height": 1
+            },
+            "colors": [
+              {
+                "color": "#2196F3",
+                "position": 0
+              },
+              {
+                "color": "#1976D2",
+                "position": 1
+              }
+            ]
+          },
+          "layout": "none",
+          "children": [
+            {
+              "id": "TOrFx",
+              "type": "ref",
+              "ref": "kUubB",
+              "name": "Bell",
+              "x": 212,
+              "y": 212
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "u6NoRx",
+          "x": 1124,
+          "y": 0,
+          "name": "icon-macos",
+          "clip": true,
+          "width": 1024,
+          "height": 1024,
+          "layout": "none",
+          "children": [
+            {
+              "type": "frame",
+              "id": "naM0I",
+              "x": 100,
+              "y": 100,
+              "name": "Plate",
+              "clip": true,
+              "width": 824,
+              "height": 824,
+              "fill": {
+                "type": "gradient",
+                "gradientType": "linear",
+                "enabled": true,
+                "rotation": 225,
+                "size": {
+                  "height": 1
+                },
+                "colors": [
+                  {
+                    "color": "#2196F3",
+                    "position": 0
+                  },
+                  {
+                    "color": "#1976D2",
+                    "position": 1
+                  }
+                ]
+              },
+              "cornerRadius": 185,
+              "layout": "none",
+              "children": [
+                {
+                  "id": "p4RgoA",
+                  "type": "ref",
+                  "ref": "kUubB",
+                  "name": "Bell",
+                  "x": 112,
+                  "y": 112
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fileToken": "78911f4b-fdac-4c00-9c27-15d4dc9d579b"
+}
