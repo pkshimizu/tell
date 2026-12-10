@@ -514,7 +514,10 @@ development (so that no development build or settings are left on it):
      The settings are kept and are stored under `~/Library/Containers/net.noncore.tell/Data/`.
    - **Settings → General** shows "Updates are delivered through the Mac App Store." and does not
      check for updates with Velopack.
-   - The settings of the Electron version are not imported.
+
+   That the settings of the Electron version are not imported can't be checked on a Mac without
+   them; check it with the `ADHOC=1` build on a Mac that has them (see
+   [Mac App Store 版の .pkg を作る](#mac-app-store-版の-pkg-を作る)).
 
 If something is wrong, fix it on `main` and make the next release; do not submit the build.
 
@@ -522,7 +525,9 @@ If something is wrong, fix it on `main` and make the next release; do not submit
 
 1. In the **Distribution** tab (labeled **App Store** in older versions of App Store Connect),
    create a new macOS version with the version number of the release (`{version}`, the same as
-   `Cargo.toml`).
+   `Cargo.toml`). For the first submission, App Store Connect may already have a version being
+   prepared (made with the app); then use it and set its version number to `{version}` instead of
+   creating a new one.
 2. In the **Build** section of that version, select the build tested with TestFlight.
 3. Fill in **What's New in This Version** (not needed for the first version), check the other
    information and choose **Add for Review**, then submit it.
