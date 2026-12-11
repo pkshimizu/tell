@@ -311,10 +311,10 @@ Windows の実行ファイルのアイコンと版のリソースは、`crates/t
 - **`main` への push で自動で反映される**。Cloudflare Pages が `main` の `site/` をそのまま配信する。
   `main` のコミットに「Cloudflare Pages」のチェックが付き、その結果で反映を確かめられる。今は `site/` 以外だけを変えた push でもデプロイが
   走る（変えたくなったら、Cloudflare Pages の設定のビルドのウォッチパスで `site/*` に絞る）
-- **プライバシーポリシー**（`site/privacy.html`。`https://tell.noncore.net/privacy.html`）は、App Store
+- **プライバシーポリシー**（`site/privacy.html`。`https://tell.noncore.net/privacy`）は、App Store
   Connect のプライバシーポリシーの URL に登録している（「Submitting to the Mac App Store」）。アプリが
-  送る・保存するものを変えたら、このページも直す。Cloudflare Pages は `/privacy.html` を `/privacy` に
-  転送するが、登録は `privacy.html` のアドレスのままでよい
+  送る・保存するものを変えたら、このページも直す。Cloudflare Pages は `/privacy.html` を 308 で
+  `/privacy` に転送するので、App Store Connect には転送の無い `https://tell.noncore.net/privacy` を登録する
 - 手元では `site/index.html` をブラウザで開いて確かめる（EN / JA の切り替えとスマートフォンの幅）
 
 Cloudflare Pages の設定（「Workers & Pages」の Pages のプロジェクト）:
@@ -479,14 +479,23 @@ These are kept for later versions; update them when they change.
 
 | Item                     | Value                                                                                     |
 | ------------------------ | ----------------------------------------------------------------------------------------- |
-| Support URL              | `https://tell.noncore.net/`                                                               |
-| Privacy Policy URL       | `https://tell.noncore.net/privacy.html` (`site/privacy.html`; see [LP（site/）](#lpsite)) |
+| Support URL              | `https://tell.noncore.net/` (set on the macOS version page; see below)                    |
+| Privacy Policy URL       | `https://tell.noncore.net/privacy` (set on the App Privacy page; see below)               |
 | Category                 | Developer Tools (the same as `LSApplicationCategoryType` in the Info.plist)               |
 | Screenshots              | 16:10, 1280×800 or larger (e.g. 1280×800, 1440×900, 2560×1600, 2880×1800)                 |
 | Description and keywords | The README's Features and the LP (`site/index.html`) can be used as the base              |
 | App icon                 | Taken from the build (`assets/icon.icns`)                                                 |
 | Age rating, App Privacy  | Answer the questionnaires. `site/privacy.html` states that tell does not collect any data |
 
+- **The two URLs are set on different pages**, not on the **App Information** page:
+  - **Privacy Policy URL**: on the **App Privacy** page. There is one for the app.
+  - **Support URL**: on the macOS version page (the **Distribution** tab), in the version
+    information. It is set for each language (localization), and it is carried over to the next
+    version.
+- **Privacy Policy URL** is the page of `site/privacy.html` (see [LP（site/）](#lpsite)). Use
+  `https://tell.noncore.net/privacy`, not `https://tell.noncore.net/privacy.html`: Cloudflare Pages
+  redirects `/privacy.html` to `/privacy` with a 308, so the URL without `.html` is the one that is
+  served without a redirect.
 - **Export compliance** is already answered by the build: `packaging/macos/mas/build-pkg.sh` sets
   `ITSAppUsesNonExemptEncryption` to `false` in the Info.plist (tell uses encryption only for HTTPS,
   with rustls through `reqwest`), so App Store Connect does not ask about encryption for each
