@@ -6,7 +6,7 @@ members = ["crates/tell-core", "crates/tell-app"]
 # 版・edition などはここにまとめ、各クレートは `.workspace = true` で受け取る。
 # リリースの版の正はここの version（#221）。Prepare Release が上げ、Release workflow がこの版で出す。
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
