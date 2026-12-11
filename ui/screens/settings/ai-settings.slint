@@ -5,6 +5,7 @@ import { TText, TextVariant, TextTone } from "../../components/text.slint";
 import { TTextField, TSwitch } from "../../components/form.slint";
 import { TButton, ButtonVariant } from "../../components/button.slint";
 import { TSpinner } from "../../components/feedback.slint";
+import { TLink } from "../../components/link.slint";
 import { AiSettingsState, AiProviderKind, AiProviderView } from "settings-state.slint";
 
 // 提供元 1 つ分のカード。
@@ -111,6 +112,29 @@ export component AiSettings {
             text: @tr("API keys are checked with each provider when saved, and stored in the OS credential store.");
             wrap: word-wrap;
             tone: TextTone.secondary;
+        }
+
+        // App Store Review Guidelines 5.1.2(i)（#277）: スイッチを入れる前に、何をどこに送るかを読めるようにする。
+        // 2 つのカードに共通なので、カードの上にまとめる。内容は site/privacy.html の「AI providers」とそろえる。
+        TText {
+            text: @tr("When you turn on \"Enabled\", tell sends the following for each open pull request to that provider (Anthropic or OpenAI) to judge its urgency and priority: repository and number, title, description, whether it is a draft, author, creation and update times, CI results, reviewers and their review states, the text of reviews, and the changes since the previous fetch. Your GitHub Personal Access Token is not sent.");
+            wrap: word-wrap;
+            tone: TextTone.secondary;
+        }
+
+        TText {
+            text: @tr("Information sent to a provider is handled under that provider's privacy policy and API terms.");
+            wrap: word-wrap;
+            tone: TextTone.secondary;
+        }
+
+        // リンクの押せる範囲を文字の幅にとどめる（行の右の空白まで押せないようにする）
+        HorizontalLayout {
+            alignment: start;
+            TLink {
+                text: @tr("Privacy Policy");
+                url: "https://tell.noncore.net/privacy.html";
+            }
         }
 
         AiProviderCard {
