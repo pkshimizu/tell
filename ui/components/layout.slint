@@ -12,12 +12,16 @@ export component TRow inherits HorizontalLayout {
 }
 
 // 横に並べ、入りきらなければ次の行に折り返す（CSS の flex-wrap: wrap）。
+// alignment は行の中の並べ方（CSS の justify-content）。stretch にすると、子が horizontal-stretch の
+// 割合で行の残りの幅まで伸びる（伸びる子が無ければ等分）。子の max-width より先には伸びない。
 export component TWrapRow {
     in property <length> row-spacing: 4px;
     in property <length> column-spacing: 8px;
+    in property <LayoutAlignment> alignment: LayoutAlignment.start;
 
     FlexboxLayout {
         flex-direction: row;
+        alignment: root.alignment;
         spacing-horizontal: root.column-spacing;
         spacing-vertical: root.row-spacing;
         cross-axis-alignment: center;

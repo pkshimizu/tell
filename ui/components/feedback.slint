@@ -2,6 +2,7 @@
 import { ProgressIndicator, Spinner } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { TIcon, IconKind } from "icon.slint";
+import { TRow } from "layout.slint";
 
 // モーダルのダイアログ。ウィンドウ全体を幕で覆い、外側のクリックでは閉じない。
 // 中身は @children で渡す。開くときは show()、閉じるときは close() を呼ぶ。
@@ -151,6 +152,32 @@ export component TLinearProgress {
             progress: root.progress;
             indeterminate: root.indeterminate;
         }
+    }
+}
+
+// 子（ボタンなど）の真下に、細い進捗バーを置く。バーは子の外（下）に描き、部品の大きさに入れない。
+// 行（TRow）に置くと、子の縦の中央が行の縦の中央にそろい、バーが子を押し上げない（仕様の C-2）。
+// 下に bar-gap + bar-height のはみ出しがあるので、下の要素との間はそれより広くあける。
+export component TProgressBelow {
+    in property <float> progress;
+    in property <length> bar-width: 40px;
+    in property <length> bar-height: 3px;
+    in property <length> bar-gap: 2px;
+
+    // 子の大きさのまま（並べた行で横にも縦にも伸ばさない）
+    width: content.preferred-width;
+    height: content.preferred-height;
+
+    content := TRow {
+        @children
+    }
+
+    TLinearProgress {
+        x: (root.width - self.width) / 2;
+        y: root.height + root.bar-gap;
+        width: root.bar-width;
+        height: root.bar-height;
+        progress: root.progress;
     }
 }
 

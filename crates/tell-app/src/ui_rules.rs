@@ -212,13 +212,12 @@ fn components_do_not_center_vertically_by_hand() {
     assert!(checked > 0, "ui/components に .slint がありません");
 }
 
-/// 設定の画面（ui/screens/settings。#287 で直した）にも、手で縦の中央に寄せた行が無い。
-/// ui/screens の全体から消えたら（home-screen.slint は #289）、ui/screens 全体を確かめる形に広げる。
+/// 画面（ui/screens の全体）にも、手で縦の中央に寄せた行が無い。
 #[test]
-fn settings_screens_do_not_center_vertically_by_hand() {
-    let settings = ui_dir().join("screens").join("settings");
+fn screens_do_not_center_vertically_by_hand() {
+    let screens = ui_dir().join("screens");
     let mut checked = 0;
-    for path in slint_files(&settings) {
+    for path in slint_files(&screens) {
         let source = std::fs::read_to_string(&path).expect("画面のファイルを読めません");
         let lines = hand_centered_lines(&source);
         assert!(
@@ -228,5 +227,5 @@ fn settings_screens_do_not_center_vertically_by_hand() {
         );
         checked += 1;
     }
-    assert!(checked > 0, "ui/screens/settings に .slint がありません");
+    assert!(checked > 0, "ui/screens に .slint がありません");
 }
