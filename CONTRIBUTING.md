@@ -477,15 +477,18 @@ it passes App Review. How the `.pkg` is built is described in
 
 These are kept for later versions; update them when they change.
 
-| Item                     | Value                                                                                     |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| Support URL              | `https://tell.noncore.net/` (set on the macOS version page; see below)                    |
-| Privacy Policy URL       | `https://tell.noncore.net/privacy` (set on the App Privacy page; see below)               |
-| Category                 | Developer Tools (the same as `LSApplicationCategoryType` in the Info.plist)               |
-| Screenshots              | 16:10, 1280×800 or larger (e.g. 1280×800, 1440×900, 2560×1600, 2880×1800)                 |
-| Description and keywords | The README's Features and the LP (`site/index.html`) can be used as the base              |
-| App icon                 | Taken from the build (`assets/icon.icns`)                                                 |
-| Age rating, App Privacy  | Answer the questionnaires. `site/privacy.html` states that tell does not collect any data |
+| Item                     | Value                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Support URL              | `https://tell.noncore.net/` (set on the macOS version page; see below)                                               |
+| Privacy Policy URL       | `https://tell.noncore.net/privacy` (set on the App Privacy page; see below)                                          |
+| Category                 | Developer Tools (the same as `LSApplicationCategoryType` in the Info.plist)                                          |
+| Screenshots              | 16:10, one of exactly 1280×800, 1440×900, 2560×1600 or 2880×1800 (see below)                                         |
+| Description and keywords | Required for each language. The README's Features and the LP (`site/index.html`) can be used as the base (see below) |
+| App icon                 | Taken from the build (`assets/icon.icns`)                                                                            |
+| Age rating               | Answer the questionnaire                                                                                             |
+| App Privacy              | **Data Not Collected** (see below)                                                                                   |
+| Price                    | Free (**Pricing and Availability**)                                                                                  |
+| Availability             | All countries or regions except **China mainland** (see below)                                                       |
 
 - **The two URLs are set on different pages**, not on the **App Information** page:
   - **Privacy Policy URL**: on the **App Privacy** page. There is one for the app.
@@ -503,6 +506,35 @@ These are kept for later versions; update them when they change.
   key (the `macos-mas-build` artifact).
 - The bundle ID is `net.noncore.tell` and the app's numeric Apple ID is the `ASC_APP_APPLE_ID`
   secret.
+- **App Privacy**: answer that the app does **not** collect data (**Data Not Collected**) and
+  publish it. In Apple's definition, "collect" means sending data off the device so that the
+  developer or its partners can access it. tell has no server of the developer: it sends requests
+  only to GitHub and to the AI provider, with the user's own Personal Access Token and API key, so
+  this is not collection. This matches `site/privacy.html` ("We do not collect any data."). If a
+  later version sends data to a server of the developer (or adds analytics or crash reporting),
+  answer the questionnaire again and update `site/privacy.html`.
+- **Screenshots**: App Store Connect accepts only the four 16:10 sizes in the table; other sizes,
+  even larger ones, are not accepted. For 0.4.0, two screenshots were made at 2880×1800:
+  1. Run tell with the English UI (open **Settings** with the gear icon in the sidebar, then
+     **General** → **Language** → **English**), add an account and select `pkshimizu/tell`, so
+     that the pull request list shows the `[Demo] Stacked PR` pull requests as a tree.
+  2. Take the window without its shadow, once in the light theme and once in the dark theme:
+     `screencapture -o -l <window ID> light.png` (`-o` leaves out the shadow; `-l` takes the window
+     with that ID). Without the window ID, run `screencapture -i -o light.png`, press the Space
+     bar to switch to the window selection and click the tell window.
+  3. Put each window image in the center of a 2880×1800 background with the same blue gradient as
+     the app icon (`#2196F3` → `#1976D2`).
+  4. Upload them to **both** the English and the Japanese localizations of the version.
+- **Description and keywords** are required for **each** localization (English and Japanese). If
+  one of them is empty, **Add for Review** fails with "This field is required" and also "An
+  unexpected error occurred". For the keywords:
+  - Up to 100 characters (comma-separated).
+  - Do not include trademarks of other companies, such as "GitHub" (App Review Guideline 2.3.7).
+  - Do not include features that tell does not have, such as "notification" / 「通知」.
+- **China mainland**: because tell has AI features, App Store Connect warns that distributing in
+  China mainland needs a security assessment and an AIGC (AI-generated content) service filing.
+  In **Pricing and Availability**, remove China mainland from the countries or regions. The warning
+  stays on the version page after that, but it does not block **Add for Review** or the submission.
 
 #### 3. Test the build with TestFlight
 
@@ -538,9 +570,45 @@ If something is wrong, fix it on `main` and make the next release; do not submit
    prepared (made with the app); then use it and set its version number to `{version}` instead of
    creating a new one.
 2. In the **Build** section of that version, select the build tested with TestFlight.
-3. Fill in **What's New in This Version** (not needed for the first version), check the other
+3. In **App Review Information**, give App Review a Personal Access Token (see below).
+4. Fill in **What's New in This Version** (not needed for the first version), check the other
    information and choose **Add for Review**, then submit it.
-4. Choose how to release it after approval (automatically or manually).
+5. Choose how to release it after approval (automatically or manually).
+
+**A Personal Access Token for App Review**: tell shows nothing without a GitHub Personal Access
+Token, so without one App Review cannot try the app and may reject it (App Review Guideline 2.1).
+Make a token only for the review and give it in the notes:
+
+1. On GitHub, create a **fine-grained** personal access token:
+   - **Expiration**: 60 days (long enough for the review, including a resubmission).
+   - **Repository access**: **Only select repositories** → `pkshimizu/tell` (a public repository).
+   - **Permissions**: **Pull requests: Read-only** only (**Metadata: Read-only** is added
+     automatically). No write permission.
+2. In **App Review Information** on the version page, **uncheck "Sign-in required"**. Those fields
+   are for a user name and a password, which tell does not have.
+3. Write how to try the app and the token in **Notes**, based on the template below. Put the token
+   only there; do not write it in this repository, an issue or a pull request.
+4. **After the review is finished** (approved, or rejected and not resubmitted with the same
+   token), delete the token on GitHub. Make a new one for the next submission.
+
+Template for **Notes** (replace `<token>` with the token):
+
+```text
+tell shows the open pull requests of the GitHub repositories you select. It needs a GitHub
+Personal Access Token. Please use this read-only token, made only for this review:
+
+<token>
+
+1. Launch tell, click the gear icon (Settings) in the sidebar and open "GitHub". Paste the token
+   above into "Personal Access Token" and click "Register".
+2. Click "Repositories" for the registered account. In the dialog, select "pkshimizu" as the
+   "Organization", click "Add" for "tell" and click "Close".
+3. Click the home icon in the sidebar. The pull request list shows the "[Demo] Stacked PR" pull
+   requests as a tree, with their review status and CI results.
+
+The AI features (Settings > AI) are optional and need the user's own API key for an AI provider.
+No API key is provided for the review; the app works without the AI features.
+```
 
 **If the review is rejected**, read the reasons in App Store Connect (the message from App Review).
 
