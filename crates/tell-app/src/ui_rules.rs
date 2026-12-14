@@ -229,3 +229,55 @@ fn screens_do_not_center_vertically_by_hand() {
     }
     assert!(checked > 0, "ui/screens に .slint がありません");
 }
+
+/// `TDialog {` の数と `TDialogActions {` の数。`//` のあとのコメントとブロックコメントは見ない。
+/// ダイアログの下のボタンの行は TDialogActions（ui/components/feedback.slint）で並べる（CLAUDE.md の
+/// 「そろえ方の決まり」8）。
+fn dialog_counts(source: &str) -> (usize, usize) {
+    let code: String = strip_block_comments(source)
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(code, _)| code))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    (
+        compact.matches("TDialog{").count(),
+        compact.matches("TDialogActions{").count(),
+    )
+}
+
+#[test]
+fn dialog_counts_reads_dialogs_and_action_rows() {
+    let source = r#"
+        a := TDialog {
+            TDialogActions { cancel-text: "Close"; }
+        }
+        b := TDialog{
+            HorizontalLayout { }
+        }
+        // c := TDialog { }
+        /* d := TDialog { } */
+    "#;
+    assert_eq!(dialog_counts(source), (2, 1));
+}
+
+/// 画面とウィンドウのダイアログは、どれもボタンの行を TDialogActions で並べる。
+#[test]
+fn dialogs_use_dialog_actions() {
+    let ui = ui_dir();
+    let mut files = slint_files(&ui.join("screens"));
+    files.push(ui.join("app-window.slint"));
+    let mut dialogs = 0;
+    for path in files {
+        let source = std::fs::read_to_string(&path).expect("画面のファイルを読めません");
+        let (dialog_count, actions_count) = dialog_counts(&source);
+        assert_eq!(
+            dialog_count,
+            actions_count,
+            "{} の TDialog は、下のボタンの行を TDialogActions（ui/components/feedback.slint）で並べます",
+            path.display()
+        );
+        dialogs += dialog_count;
+    }
+    assert!(dialogs > 0, "ui にダイアログがありません");
+}

@@ -69,7 +69,7 @@ package.json            # リリース用スクリプトのテストと整形（
 #### そろえ方の決まり
 
 見た目のそろえ方は部品の側で守り、画面の側で個別に位置を足し引きしない（仕様は
-`docs/specs/ui-layout-fixes.md`）。1〜4 は部品で守れるようにしてある。
+`docs/specs/ui-layout-fixes.md`）。1〜4 と 8 は部品で守れるようにしてある。
 
 1. **横並びは縦の中央でそろえる。** 1 行に並べるときは `TRow`（`ui/components/layout.slint`）を使う。
    `HorizontalLayout` と同じ書き方（`spacing`・`alignment`・`padding` など）で、背の低い子（アイコン・
@@ -106,6 +106,22 @@ package.json            # リリース用スクリプトのテストと整形（
    リポジトリ名など）だけで、それには全体を出すツールチップを常に付ける。
 7. **ライト / ダークのどちらでも、囲みが見える。** 箱（`TBox`）やカードは、どちらのテーマでも下地と
    見分けられる色にする。
+8. **ダイアログのボタンは `TDialogActions` で並べる。** `TDialog` の下のボタンの行は、
+   `TDialogActions`（`ui/components/feedback.slint`）を最後の子に置く。右寄せで「スピナー → 取り消し →
+   実行」の順に並び、取り消し（キャンセル・あとで・閉じる）は枠の無い文字のボタン、実行は強調のボタンになる。
+   閉じるだけのダイアログは `confirm-text` を空にする。処理中は `busy` でスピナーを取り消しの左に出す
+   （行の縦の中央にそろう）。ボタンの行を `TButton` で組まない（`ui_rules.rs` のテストで確かめている）。
+
+   ```slint
+   TDialogActions {
+       cancel-text: @tr("Cancel");
+       confirm-text: @tr("Update");
+       enabled: !processing;
+       busy: processing;
+       cancelled => { ... }
+       confirmed => { ... }
+   }
+   ```
 
 ### ロジックと設定
 
