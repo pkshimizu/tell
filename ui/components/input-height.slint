@@ -1,0 +1,23 @@
+// 1 行の入力欄の高さ（CLAUDE.md の「そろえ方の決まり」3）。
+// 入力欄（TTextField）は LineEdit の高さそのままで、セレクト（TSelect）と枠のあるボタン（TButton）は、
+// この値を高さに使う。値は Slint の既定のスタイルの入力欄（LineEdit）から測り、px で決め打ちしない
+// （スタイルや OS の文字の大きさで入力欄の高さが変わっても、3 つの部品の高さはそろう）。部品の中だけで使う。
+//
+// 部品の根に置くと、部品の伸び方（horizontal-stretch など）が変わる。高さを使う要素と同じ横並び
+// （TRow。spacing は 0）の中に置く。大きさは 0 で伸びないので、並びの幅と高さは変わらない。
+import { LineEdit } from "std-widgets.slint";
+
+export component InputHeight {
+    out property <length> value: max(probe.min-height, probe.preferred-height);
+
+    width: 0px;
+    height: 0px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    visible: false;
+
+    // 測るためだけの入力欄。見えず、押せず、フォーカスも受けない
+    probe := LineEdit {
+        enabled: false;
+    }
+}

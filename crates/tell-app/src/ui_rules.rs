@@ -163,3 +163,51 @@ fn screens_use_only_own_components() {
     }
     assert!(checked > 0, "ui/screens に .slint がありません");
 }
+
+/// 子に `y: (parent.height - self.height) / 2` を書いて、縦の中央に手で寄せている行の番号（1 始まり）。
+/// 空白の有無は問わない。`//` のあとのコメントは見ない。
+/// 横並びの縦の中央は、TRow（ui/components/layout.slint）か部品の側でそろえる（CLAUDE.md の
+/// 「そろえ方の決まり」1）。
+fn hand_centered_lines(source: &str) -> Vec<usize> {
+    source
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            let code = line.split_once("//").map_or(*line, |(code, _)| code);
+            let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+            compact.contains("y:(parent.height-self.height)/2")
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+#[test]
+fn hand_centered_lines_finds_manual_vertical_centering() {
+    let source = r#"
+        TIcon {
+            y: (parent.height - self.height) / 2;
+        }
+        TIcon { y:(parent.height-self.height)/2; }
+        // y: (parent.height - self.height) / 2;
+        TIcon { x: (parent.width - self.width) / 2; }
+        TIcon { y: (parent.height - self.height) / 3; }
+    "#;
+    assert_eq!(hand_centered_lines(source), vec![3, 5]);
+}
+
+#[test]
+fn components_do_not_center_vertically_by_hand() {
+    let components = ui_dir().join("components");
+    let mut checked = 0;
+    for path in slint_files(&components) {
+        let source = std::fs::read_to_string(&path).expect("部品のファイルを読めません");
+        let lines = hand_centered_lines(&source);
+        assert!(
+            lines.is_empty(),
+            "{} の {lines:?} 行目で、y を書いて縦の中央に寄せています。TRow（ui/components/layout.slint）を使います",
+            path.display()
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "ui/components に .slint がありません");
+}

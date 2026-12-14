@@ -1,6 +1,7 @@
 // 一覧の部品: 画面の中の切り替えに使う項目（Electron 版の TList の、アイコンと文字の項目）。
 import { Theme } from "../theme.slint";
 import { TIcon, IconKind } from "icon.slint";
+import { TRow } from "layout.slint";
 
 // アイコンと文字の項目。選んでいる項目は色を付ける（MUI の ListItemButton の selected）。
 export component TListItem {
@@ -16,13 +17,12 @@ export component TListItem {
         background: root.selected ? Theme.primary.transparentize(0.88) : touch.has-hover ? Theme.hover : transparent;
     }
 
-    HorizontalLayout {
+    TRow {
         padding-left: 16px;
         padding-right: 16px;
         spacing: 16px;
         alignment: start;
         TIcon {
-            y: (parent.height - self.height) / 2;
             kind: root.icon;
             size: 24px;
             color: root.selected ? Theme.primary : Theme.text-secondary;

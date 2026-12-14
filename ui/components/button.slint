@@ -3,8 +3,12 @@ import { Button } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { TIcon, IconKind } from "icon.slint";
 import { TooltipBubble } from "tooltip.slint";
+import { InputHeight } from "input-height.slint";
+import { TRow } from "layout.slint";
 
 // 文字のボタン。primary は強調（MUI の contained）、text は枠の無いボタン（MUI の variant="text"）。
+// 並べた行が高くても引きのばさず、縦の中央に置く。枠のあるボタン（normal・primary）の高さは、1 行の
+// 入力欄と同じ（InputHeight）。
 export enum ButtonVariant { normal, primary, text }
 
 export component TButton {
@@ -14,8 +18,11 @@ export component TButton {
     in property <string> tooltip;
     callback clicked;
 
-    if root.variant != ButtonVariant.text: HorizontalLayout {
+    if root.variant != ButtonVariant.text: TRow {
+        input-height := InputHeight { }
+
         Button {
+            height: input-height.value;
             text: root.text;
             enabled: root.enabled;
             primary: root.variant == ButtonVariant.primary;
@@ -25,7 +32,7 @@ export component TButton {
         }
     }
 
-    if root.variant == ButtonVariant.text: HorizontalLayout {
+    if root.variant == ButtonVariant.text: TRow {
         Rectangle {
             border-radius: Theme.radius;
             background: text-touch.has-hover && root.enabled ? Theme.hover : transparent;
@@ -63,26 +70,41 @@ export component TButton {
 }
 
 // アイコンだけのボタン。tooltip で何のボタンかを示す。
+// 丸（ホバー・選択の背景）は size の四方に inset を足した大きさで、アイコンを丸の中心に置く
+// （CLAUDE.md の「そろえ方の決まり」4）。左右・上下の余白はどれも inset で、整数の px にそろえる
+// （拡大率 1 倍の画面で、端数が丸められて片側に寄らないように）。size 24px なら 40px の丸になる。
 export component TIconButton {
     in property <IconKind> icon;
     in property <length> size: 20px;
+    // アイコンと丸の縁の間の余白（四方で同じ）
+    in property <length> inset: 8px;
     in property <color> color: Theme.text-secondary;
     in property <bool> selected: false;
     in property <bool> enabled: true;
     in property <string> tooltip;
     callback clicked;
 
-    width: root.size + 16px;
-    height: root.size + 16px;
+    // 端数のある値を渡されても、アイコンと余白を整数の px にそろえる
+    property <length> icon-size: Math.round(root.size / 1px) * 1px;
+    property <length> margin: Math.round(root.inset / 1px) * 1px;
+
+    width: root.icon-size + root.margin * 2;
+    height: root.icon-size + root.margin * 2;
 
     Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
         border-radius: self.height / 2;
         background: root.selected ? Theme.primary.transparentize(0.85) : touch.has-hover && root.enabled ? Theme.hover : transparent;
     }
 
     TIcon {
+        x: root.margin;
+        y: root.margin;
+        size: root.icon-size;
         kind: root.icon;
-        size: root.size;
         color: !root.enabled ? Theme.text-disabled : root.selected ? Theme.primary : root.color;
     }
 
