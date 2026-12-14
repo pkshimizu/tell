@@ -32,6 +32,31 @@ pub enum ViewEvent {
     Update(UpdateEvent),
     /// 再起動のダイアログで Later を選んだ。その版では再び聞かない（終了するときに適用する）
     PostponeRestart { version: String },
+    /// 開発ビルドの Debug の画面で、更新の準備ができた状態にする（`Some` に版）、またはやめる（`None`）。
+    /// 開発ビルドでなければ無視する
+    SimulateUpdateReady { version: Option<String> },
+    /// 更新の準備ができた状態にしているときに、再起動のダイアログの Restart now を押した。
+    /// 再起動・インストールはせず、ダイアログを閉じるだけ
+    CloseSimulatedRestart,
+}
+
+/// 再起動のダイアログの Restart now ですること。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestartAction {
+    /// 準備できた更新を適用して再起動する
+    Apply,
+    /// Debug の画面で更新の準備ができた状態にしているだけなので、ダイアログを閉じるだけ
+    /// （[`ViewEvent::CloseSimulatedRestart`]）
+    CloseSimulatedPrompt,
+}
+
+/// Debug の画面で、更新の準備ができた状態にしているとき（開発ビルドだけ）。
+#[derive(Debug, Clone, PartialEq)]
+struct SimulatedUpdate {
+    /// ダイアログとサイドバーに出す版
+    version: String,
+    /// 再起動のダイアログを閉じた（Later / Restart now）
+    prompt_closed: bool,
 }
 
 /// 画面の状態。
@@ -45,6 +70,8 @@ pub struct ViewState {
     update: UpdateStatus,
     /// 再起動のダイアログで Later を選んだ版
     postponed_version: Option<String>,
+    /// Debug の画面で、更新の準備ができた状態にしているか
+    simulated_update: Option<SimulatedUpdate>,
 }
 
 impl ViewState {
@@ -57,6 +84,7 @@ impl ViewState {
             system_dark: None,
             update,
             postponed_version: None,
+            simulated_update: None,
         }
     }
 
@@ -78,7 +106,24 @@ impl ViewState {
             ViewEvent::Update(event) => {
                 self.update = reduce_update(self.update.clone(), event);
             }
-            ViewEvent::PostponeRestart { version } => self.postponed_version = Some(version),
+            ViewEvent::PostponeRestart { version } => match &mut self.simulated_update {
+                // 本当の更新の Later として覚えない（切り替えを入れ直すと、またダイアログを出す）
+                Some(simulated) => simulated.prompt_closed = true,
+                None => self.postponed_version = Some(version),
+            },
+            ViewEvent::SimulateUpdateReady { version } => {
+                if self.debug_enabled {
+                    self.simulated_update = version.map(|version| SimulatedUpdate {
+                        version,
+                        prompt_closed: false,
+                    });
+                }
+            }
+            ViewEvent::CloseSimulatedRestart => {
+                if let Some(simulated) = &mut self.simulated_update {
+                    simulated.prompt_closed = true;
+                }
+            }
         }
         *self != before
     }
@@ -119,15 +164,42 @@ impl ViewState {
         &self.update
     }
 
-    /// サイドバーに Update のボタンを出すか（再起動すれば更新できるとき）。
+    /// サイドバーに Update のボタンを出すか（再起動すれば更新できるとき。Debug の画面で更新の準備が
+    /// できた状態にしているときも）。
     pub fn shows_update_button(&self) -> bool {
-        matches!(self.update, UpdateStatus::Ready { .. })
+        self.simulated_update.is_some() || matches!(self.update, UpdateStatus::Ready { .. })
     }
 
     /// 再起動のダイアログ（Restart now / Later）を出すか。準備できた版について、まだ Later を
     /// 選んでいなければ出す。
     pub fn prompts_restart(&self) -> bool {
-        should_prompt_restart(&self.update, self.postponed_version.as_deref())
+        match &self.simulated_update {
+            Some(simulated) => !simulated.prompt_closed,
+            None => should_prompt_restart(&self.update, self.postponed_version.as_deref()),
+        }
+    }
+
+    /// 再起動すれば入る版（ダイアログに出す）。準備できていなければ `None`。
+    pub fn ready_version(&self) -> Option<&str> {
+        match (&self.simulated_update, &self.update) {
+            (Some(simulated), _) => Some(&simulated.version),
+            (None, UpdateStatus::Ready { version }) => Some(version),
+            _ => None,
+        }
+    }
+
+    /// Debug の画面で、更新の準備ができた状態にしているか。
+    pub fn simulates_update_ready(&self) -> bool {
+        self.simulated_update.is_some()
+    }
+
+    /// 再起動のダイアログの Restart now ですること。
+    pub fn restart_action(&self) -> RestartAction {
+        if self.simulated_update.is_some() {
+            RestartAction::CloseSimulatedPrompt
+        } else {
+            RestartAction::Apply
+        }
     }
 }
 
@@ -321,5 +393,100 @@ mod tests {
             }))
         );
         assert!(!view.shows_update_button());
+    }
+
+    #[test]
+    fn ready_version_is_only_set_when_an_update_is_ready() {
+        assert_eq!(ready_view("0.3.0").ready_version(), Some("0.3.0"));
+        let mut downloading = state(false);
+        downloading.apply(ViewEvent::Update(UpdateEvent::CheckStarted));
+        downloading.apply(ViewEvent::Update(UpdateEvent::UpdateAvailable {
+            version: "0.3.0".to_owned(),
+        }));
+        assert_eq!(downloading.ready_version(), None);
+        assert_eq!(state(false).ready_version(), None);
+    }
+
+    fn simulate(view: &mut ViewState, version: Option<&str>) -> bool {
+        view.apply(ViewEvent::SimulateUpdateReady {
+            version: version.map(str::to_owned),
+        })
+    }
+
+    #[test]
+    fn simulating_an_update_shows_the_button_and_the_dialog_in_development_builds() {
+        let mut view = ViewState::new(
+            true,
+            ThemeMode::System,
+            UpdateStatus::Unsupported {
+                reason: crate::update::UnsupportedReason::Development,
+            },
+        );
+        assert!(simulate(&mut view, Some("0.4.0")));
+        assert!(view.simulates_update_ready());
+        assert!(view.shows_update_button());
+        assert!(view.prompts_restart());
+        assert_eq!(view.ready_version(), Some("0.4.0"));
+        assert_eq!(view.restart_action(), RestartAction::CloseSimulatedPrompt);
+        // 設定の画面のアップデートのカードに出す、本当の状態は変えない
+        assert!(matches!(view.update(), UpdateStatus::Unsupported { .. }));
+
+        // 切ると、もとの状態に戻る
+        assert!(simulate(&mut view, None));
+        assert!(!view.simulates_update_ready());
+        assert!(!view.shows_update_button());
+        assert!(!view.prompts_restart());
+        assert_eq!(view.ready_version(), None);
+        assert_eq!(view.restart_action(), RestartAction::Apply);
+    }
+
+    #[test]
+    fn release_builds_ignore_simulating_an_update() {
+        let mut view = state(false);
+        assert!(!simulate(&mut view, Some("0.4.0")));
+        assert!(!view.simulates_update_ready());
+        assert!(!view.shows_update_button());
+        assert!(!view.prompts_restart());
+        assert_eq!(view.restart_action(), RestartAction::Apply);
+        // 本当に準備ができた更新は、今までどおり適用する
+        let ready = ready_view("0.3.0");
+        assert_eq!(ready.restart_action(), RestartAction::Apply);
+        assert_eq!(ready.ready_version(), Some("0.3.0"));
+    }
+
+    #[test]
+    fn restart_now_only_closes_the_simulated_dialog() {
+        let mut view = state(true);
+        simulate(&mut view, Some("0.4.0"));
+        assert!(view.apply(ViewEvent::CloseSimulatedRestart));
+        assert!(!view.prompts_restart());
+        // Update のボタンは残る
+        assert!(view.shows_update_button());
+        // 入れ直すと、またダイアログを出す
+        simulate(&mut view, None);
+        simulate(&mut view, Some("0.4.0"));
+        assert!(view.prompts_restart());
+    }
+
+    #[test]
+    fn closing_the_simulated_dialog_does_nothing_without_simulation() {
+        let mut view = ready_view("0.3.0");
+        assert!(!view.apply(ViewEvent::CloseSimulatedRestart));
+        assert!(view.prompts_restart());
+    }
+
+    #[test]
+    fn later_on_the_simulated_dialog_is_not_remembered_for_real_updates() {
+        let mut view = state(true);
+        simulate(&mut view, Some("0.4.0"));
+        assert!(view.apply(ViewEvent::PostponeRestart {
+            version: "0.4.0".to_owned(),
+        }));
+        assert!(!view.prompts_restart());
+        assert!(view.shows_update_button());
+        // 入れ直すと、またダイアログを出す
+        simulate(&mut view, None);
+        simulate(&mut view, Some("0.4.0"));
+        assert!(view.prompts_restart());
     }
 }

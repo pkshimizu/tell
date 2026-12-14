@@ -120,9 +120,10 @@ export component AppWindow inherits Window {
     }
 
     HorizontalLayout {
-        TSideBar {
+        side-bar := TSideBar {
             version-text: "v\{AppState.version}";
-            update-text: AppState.update-ready ? @tr("Update") : "";
+            update-shown: AppState.update-ready;
+            update-tooltip: @tr("Update");
             update-clicked => {
                 AppState.navigate(Screen.settings);
             }
@@ -198,7 +199,7 @@ export component AppWindow inherits Window {
 
     TToast {
         // サイドバーの右、画面の左下（MUI の Snackbar の既定の位置）
-        x: 64px + 24px;
+        x: side-bar.width + 24px;
         y: root.height - self.height - 24px;
         text: Messages.toast-text(ToastState.kind, ToastState.value, ToastState.detail);
         severity: Messages.toast-severity(ToastState.kind);

@@ -1,22 +1,33 @@
-// 左のサイドバー（Electron 版の幅 64px の Drawer）。上に画面の切り替え（TSideBarItem を
-// @children で渡す）、下にバージョンと、更新の準備ができたときの Update ボタンを出す。
+// 左のサイドバー。上に画面の切り替え（TSideBarItem を @children で渡す）、下に、更新の準備が
+// できたときの Update のアイコンのボタンとバージョンを出す。
+//
+// 幅は、右の区切り線 1px を除いて 64px にする（区切り線を含めて 65px）。40px の丸の左右の余白が
+// 12px ずつの整数になり、拡大率 1 倍でもアイコンが左に寄らない（#286）。
 import { Theme } from "../theme.slint";
-import { TIconButton, TButton, ButtonVariant } from "button.slint";
+import { TIconButton } from "button.slint";
 import { IconKind } from "icon.slint";
 import { TText, TextVariant, TextTone } from "text.slint";
 
-export component TSideBarItem {
+// 区切り線を除いたサイドバーの幅
+global SideBarMetrics {
+    out property <length> content-width: 64px;
+    out property <length> divider-width: 1px;
+}
+
+// サイドバーに並べる、丸いアイコンのボタン 1 つ分の場所。丸を横の中央に置く。
+component SideBarButton {
     in property <IconKind> icon;
     in property <string> tooltip;
     in property <bool> selected;
+    in property <color> color: Theme.text-secondary;
     callback clicked;
 
-    height: 56px;
     TIconButton {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;
         icon: root.icon;
         size: 24px;
+        color: root.color;
         selected: root.selected;
         tooltip: root.tooltip;
         clicked => {
@@ -25,17 +36,39 @@ export component TSideBarItem {
     }
 }
 
+export component TSideBarItem {
+    in property <IconKind> icon;
+    in property <string> tooltip;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 56px;
+    SideBarButton {
+        width: root.width;
+        height: root.height;
+        icon: root.icon;
+        tooltip: root.tooltip;
+        selected: root.selected;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component TSideBar inherits Rectangle {
     in property <string> version-text;
-    // 空なら Update ボタンを出さない
-    in property <string> update-text;
+    // 更新の準備ができたら、Update のアイコンのボタンを出す
+    in property <bool> update-shown;
+    in property <string> update-tooltip;
     callback update-clicked;
 
-    width: 64px;
+    width: SideBarMetrics.content-width + SideBarMetrics.divider-width;
     background: Theme.paper;
 
     HorizontalLayout {
         VerticalLayout {
+            // 中身が広くても（長い版の文字など）押し広げられないように、幅を決めておく
+            width: SideBarMetrics.content-width;
             padding-top: 8px;
             padding-bottom: 16px;
             alignment: space-between;
@@ -48,9 +81,11 @@ export component TSideBar inherits Rectangle {
             VerticalLayout {
                 spacing: 8px;
                 alignment: end;
-                if root.update-text != "": TButton {
-                    text: root.update-text;
-                    variant: ButtonVariant.text;
+                if root.update-shown: SideBarButton {
+                    height: 40px;
+                    icon: IconKind.system-update-alt;
+                    tooltip: root.update-tooltip;
+                    color: Theme.primary;
                     clicked => {
                         root.update-clicked();
                     }
@@ -65,7 +100,7 @@ export component TSideBar inherits Rectangle {
         }
 
         Rectangle {
-            width: 1px;
+            width: SideBarMetrics.divider-width;
             background: Theme.divider;
         }
     }

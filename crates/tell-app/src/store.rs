@@ -10,12 +10,12 @@ use std::rc::Rc;
 use slint::ComponentHandle;
 use tell_core::settings::ThemeMode as CoreThemeMode;
 use tell_core::settings_screen::SettingsNotice;
-use tell_core::update::UpdateStatus;
 use tell_core::view_state::{Screen as CoreScreen, ViewEvent, ViewState};
 
 use crate::shared_settings::SharedSettings;
 use crate::{
-    AppState, AppWindow, Screen, Theme, ThemeMode, settings_actions, settings_screen, theme,
+    AppState, AppWindow, DebugState, Screen, Theme, ThemeMode, settings_actions, settings_screen,
+    theme,
 };
 
 pub struct Store {
@@ -58,7 +58,9 @@ impl Store {
         app.set_theme_mode(to_ui_theme(state.theme()));
         app.set_update_ready(state.shows_update_button());
         app.set_restart_prompt(state.prompts_restart());
-        app.set_ready_version(ready_version(state.update()).into());
+        app.set_ready_version(state.ready_version().unwrap_or_default().into());
+        ui.global::<DebugState>()
+            .set_update_ready_simulated(state.simulates_update_ready());
         settings_screen::sync_update_card(&ui, state.update());
         ui.global::<Theme>().invoke_set_dark(state.is_dark());
     }
@@ -101,14 +103,6 @@ fn save_theme(settings: &SharedSettings, mode: CoreThemeMode) -> Result<(), Sett
     settings_actions::check_saved(&updated.save)
 }
 
-/// 再起動すれば入る版。準備できていなければ空。
-fn ready_version(status: &UpdateStatus) -> &str {
-    match status {
-        UpdateStatus::Ready { version } => version,
-        _ => "",
-    }
-}
-
 pub fn to_ui_screen(screen: CoreScreen) -> Screen {
     match screen {
         CoreScreen::Home => Screen::Home,
@@ -144,24 +138,6 @@ pub fn from_ui_theme(mode: ThemeMode) -> CoreThemeMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ready_version_is_only_set_when_an_update_is_ready() {
-        assert_eq!(
-            ready_version(&UpdateStatus::Ready {
-                version: "0.3.0".into()
-            }),
-            "0.3.0"
-        );
-        assert_eq!(
-            ready_version(&UpdateStatus::Downloading {
-                version: "0.3.0".into(),
-                percent: 50.0
-            }),
-            ""
-        );
-        assert_eq!(ready_version(&UpdateStatus::Idle), "");
-    }
 
     #[test]
     fn converts_screens_both_ways() {
