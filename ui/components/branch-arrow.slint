@@ -1,15 +1,22 @@
 // source → target のブランチ（Electron 版の TBranchArrow）。長い名前は切り詰め、ツールチップで全体を出す。
+//
+// 矢印は元のブランチ名のすぐ右（8px あけて）に置き、先のブランチ名をその右に続ける。名前はそれぞれの文字の
+// 幅まで広がり、余った幅は右に残す。2 つの名前が入りきらないときだけ、両方を縮めて「…」で省略する
+// （docs/specs/ui-layout-fixes.md の C-5）。
 import { Theme } from "../theme.slint";
 import { TIcon, IconKind } from "icon.slint";
 import { TooltipBubble } from "tooltip.slint";
+import { TRow } from "layout.slint";
 
 component BranchName {
     in property <string> name;
 
     min-width: 0px;
+    // 文字の幅より広げない（広げると、矢印が名前から離れる）。入りきらないときは 2 つの名前で縮める
+    max-width: label.preferred-width;
     horizontal-stretch: 1;
     HorizontalLayout {
-        Text {
+        label := Text {
             text: root.name;
             color: Theme.text;
             font-size: Theme.caption-size;
@@ -30,8 +37,9 @@ export component TBranchArrow {
     in property <string> source-branch;
     in property <string> target-branch;
 
-    HorizontalLayout {
+    TRow {
         spacing: 8px;
+        alignment: start;
         BranchName {
             name: root.source-branch;
         }
