@@ -212,23 +212,12 @@ fn components_do_not_center_vertically_by_hand() {
     assert!(checked > 0, "ui/components に .slint がありません");
 }
 
-/// 画面の側に手で縦の中央に寄せる行がまだ残っていて、別の Issue で直すファイル（ui/screens からの相対）。
-/// 直したら外す（github-settings.slint は #287）。
-const SCREENS_PENDING_HAND_CENTERING: &[&str] = &["settings/github-settings.slint"];
-
+/// 画面（ui/screens の全体）にも、手で縦の中央に寄せた行が無い。
 #[test]
 fn screens_do_not_center_vertically_by_hand() {
     let screens = ui_dir().join("screens");
     let mut checked = 0;
     for path in slint_files(&screens) {
-        let relative = path
-            .strip_prefix(&screens)
-            .expect("ui/screens の下のファイル")
-            .to_string_lossy()
-            .replace('\\', "/");
-        if SCREENS_PENDING_HAND_CENTERING.contains(&relative.as_str()) {
-            continue;
-        }
         let source = std::fs::read_to_string(&path).expect("画面のファイルを読めません");
         let lines = hand_centered_lines(&source);
         assert!(

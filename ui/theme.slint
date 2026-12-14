@@ -12,8 +12,9 @@ export global Theme {
 
     out property <color> background: dark ? #121212 : #fafafa;
     out property <color> paper: dark ? #1e1e1e : #ffffff;
-    // 説明文などを囲む箱（MUI の boxBackground）
-    out property <color> box-background: dark ? #1e1e1e : #e3f2fd;
+    // 説明文などを囲む箱（MUI の boxBackground）。ダークは、カード（paper）と見分けられるように、情報の色を
+    // 薄く敷く（TAlert の info と同じ濃さ）
+    out property <color> box-background: dark ? info.transparentize(0.88) : #e3f2fd;
     out property <color> text: dark ? #ffffff : #000000de;
     out property <color> text-secondary: dark ? #ffffffb3 : #00000099;
     out property <color> text-disabled: dark ? #ffffff80 : #00000061;
