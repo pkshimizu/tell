@@ -3,6 +3,9 @@
 //! 設定（`settings.json`）を JSON で表示し（PAT などの秘密の値は伏せる）、設定フォルダを開けるようにする。
 //! Cmd/Ctrl+Shift+D でも Debug の画面を開く。設定は [`SharedSettings`] を通して読み、ほかの画面で
 //! 変わったら表示を読み直す。
+//!
+//! 更新の準備ができた状態にする切り替え（サイドバーの Update と再起動のダイアログを確かめるため）も
+//! ここでつなぐ。状態は tell-core の [`ViewState`](tell_core::view_state::ViewState) が持つ。
 
 use std::cell::Cell;
 use std::path::Path;
@@ -12,8 +15,10 @@ use slint::ComponentHandle;
 use slint::winit_030::winit::event::{ElementState, WindowEvent};
 use slint::winit_030::winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 use tell_core::debug_store::{KeyModifiers, is_debug_store_shortcut, settings_json};
+use tell_core::view_state::ViewEvent;
 
 use crate::shared_settings::SharedSettings;
+use crate::store::Store;
 use crate::system::show_toast;
 use crate::{AppWindow, DebugState, ToastKind};
 
@@ -59,6 +64,20 @@ pub fn install(ui: &AppWindow, settings: &Rc<SharedSettings>) {
             }
         }
     });
+}
+
+/// Debug の画面の「更新の準備ができた状態にする」をストアにつなぐ。開発ビルドのときだけ呼ぶ。
+/// 版には今の版を出す。
+pub fn install_update_simulation(ui: &AppWindow, store: &Rc<Store>) {
+    let weak_store = Rc::downgrade(store);
+    ui.global::<DebugState>()
+        .on_simulate_update_ready(move |enabled| {
+            if let Some(store) = weak_store.upgrade() {
+                store.dispatch(ViewEvent::SimulateUpdateReady {
+                    version: enabled.then(|| env!("CARGO_PKG_VERSION").to_owned()),
+                });
+            }
+        });
 }
 
 /// Cmd/Ctrl+Shift+D を見張る。修飾キーの状態は、winit の知らせから覚えておく。

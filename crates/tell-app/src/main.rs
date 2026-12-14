@@ -151,6 +151,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     store::install(&ui, &store, &shared_settings);
     if debug_enabled {
         debug_store::install(&ui, &shared_settings);
+        debug_store::install_update_simulation(&ui, &store);
     }
 
     // 別スレッドの処理

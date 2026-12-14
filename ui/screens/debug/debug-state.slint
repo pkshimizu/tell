@@ -5,9 +5,13 @@ export global DebugState {
     in property <string> store-json;
     // settings.json の場所。設定フォルダが分からなければ空
     in property <string> settings-path;
+    // 更新の準備ができた状態にしているか（サイドバーの Update と再起動のダイアログを確かめるため）
+    in property <bool> update-ready-simulated;
 
     // 中身を読み直す
     callback reload-store();
     // 設定フォルダを OS のファイルマネージャーで開く
     callback open-settings-folder();
+    // 更新の準備ができた状態にする / やめる。この状態の Restart now は再起動しない
+    callback simulate-update-ready(enabled: bool);
 }

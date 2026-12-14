@@ -1,12 +1,13 @@
-// 開発ビルドだけで出す画面。Debug Store ビューア（settings.json の中身。Cmd/Ctrl+Shift+D でも開く）と、
-// 共通の部品の見本（ライト / ダークで見た目を確かめる）。開発用の画面なので、文言は翻訳しない。
+// 開発ビルドだけで出す画面。Debug Store ビューア（settings.json の中身。Cmd/Ctrl+Shift+D でも開く）、
+// 更新の準備ができた状態にする切り替え（#286）と、共通の部品の見本（ライト / ダークで見た目を確かめる）。
+// 開発用の画面なので、文言は翻訳しない。
 import { Surface, TScrollView, TCard, TBox, TDivider } from "../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../components/text.slint";
 import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
 import { IconKind } from "../components/icon.slint";
 import { TLink } from "../components/link.slint";
 import { TAvatar } from "../components/avatar.slint";
-import { TTextField, TSelect, TCheckBox, TRadioGroup } from "../components/form.slint";
+import { TTextField, TSelect, TCheckBox, TRadioGroup, TSwitch } from "../components/form.slint";
 import { TDialog, TToast, ToastSeverity, TLinearProgress, TSpinner } from "../components/feedback.slint";
 import { TTooltip } from "../components/tooltip.slint";
 import { Actions } from "../components/actions.slint";
@@ -92,6 +93,28 @@ export component DebugScreen inherits Surface {
 
             TText {
                 text: "Press Cmd/Ctrl+Shift+D to open this screen. Tokens are stored in the credential store, not in settings.json, and secret values are masked.";
+                variant: TextVariant.caption;
+                tone: TextTone.secondary;
+                wrap: word-wrap;
+            }
+        }
+
+        TText {
+            text: "Update";
+            variant: TextVariant.title;
+        }
+
+        TCard {
+            TSwitch {
+                text: "Simulate a downloaded update";
+                checked: DebugState.update-ready-simulated;
+                toggled(checked) => {
+                    DebugState.simulate-update-ready(checked);
+                }
+            }
+
+            TText {
+                text: "Shows the Update button in the sidebar and the restart dialog with the current version. Restart now only closes the dialog; nothing is installed.";
                 variant: TextVariant.caption;
                 tone: TextTone.secondary;
                 wrap: word-wrap;

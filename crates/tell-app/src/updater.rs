@@ -26,7 +26,7 @@ use tell_core::update::{
     CHECK_INTERVAL, CheckSource, INITIAL_CHECK_DELAY, RunId, UpdateEnvironment, UpdateEvent,
     UpdateRuns, UpdateStatus, resolve_unsupported_reason, should_apply_update, watchdog_timeout,
 };
-use tell_core::view_state::ViewEvent;
+use tell_core::view_state::{RestartAction, ViewEvent};
 
 use crate::store::Store;
 use crate::system::show_toast;
@@ -216,6 +216,14 @@ impl Updater {
 
     /// Restart now / Restart to update: 準備できた更新を適用して再起動する。
     fn restart_to_update(&self) {
+        // Debug の画面で更新の準備ができた状態にしているだけなら、ダイアログを閉じるだけにする
+        // （開発ビルドだけ。配布版では ViewState が切り替えを無視するので、常に Apply になる）
+        if let Some(store) = self.store.upgrade()
+            && store.state().restart_action() == RestartAction::CloseSimulatedPrompt
+        {
+            store.dispatch(ViewEvent::CloseSimulatedRestart);
+            return;
+        }
         let Some(backend) = &self.backend else {
             return;
         };
