@@ -51,50 +51,41 @@ component AiProviderCard inherits TCard {
         tone: root.view.has-key ? TextTone.success : TextTone.secondary;
     }
 
-    HorizontalLayout {
-        spacing: 16px;
-        TTextField {
-            horizontal-stretch: 1;
-            label: root.view.has-key ? @tr("New API Key") : @tr("API Key");
-            placeholder: root.placeholder;
-            password: true;
+    // 保存・削除のボタンと確認中のスピナーは入力欄の子に置き、入力の枠の縦の中央にそろえる（決まり 2）
+    TTextField {
+        label: root.view.has-key ? @tr("New API Key") : @tr("API Key");
+        placeholder: root.placeholder;
+        password: true;
+        enabled: !root.view.verifying;
+        text <=> root.key;
+        error: root.view.key-missing;
+        helper-text: root.view.key-missing ? @tr("API key is a required field") : "";
+        edited => {
+            AiSettingsState.key-edited(root.provider);
+        }
+        accepted => {
+            root.save();
+        }
+
+        TButton {
+            text: @tr("Save");
+            variant: ButtonVariant.primary;
             enabled: !root.view.verifying;
-            text <=> root.key;
-            error: root.view.key-missing;
-            helper-text: root.view.key-missing ? @tr("API key is a required field") : "";
-            edited => {
-                AiSettingsState.key-edited(root.provider);
-            }
-            accepted => {
+            clicked => {
                 root.save();
             }
         }
 
-        VerticalLayout {
-            alignment: center;
-            HorizontalLayout {
-                spacing: 8px;
-                TButton {
-                    text: @tr("Save");
-                    variant: ButtonVariant.primary;
-                    enabled: !root.view.verifying;
-                    clicked => {
-                        root.save();
-                    }
-                }
-
-                if root.view.has-key: TButton {
-                    text: @tr("Delete");
-                    enabled: !root.view.verifying;
-                    clicked => {
-                        AiSettingsState.delete-key(root.provider);
-                    }
-                }
-
-                if root.view.verifying: TSpinner {
-                    size: 20px;
-                }
+        if root.view.has-key: TButton {
+            text: @tr("Delete");
+            enabled: !root.view.verifying;
+            clicked => {
+                AiSettingsState.delete-key(root.provider);
             }
+        }
+
+        if root.view.verifying: TSpinner {
+            size: 20px;
         }
     }
 }
