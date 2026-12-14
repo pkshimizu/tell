@@ -161,6 +161,28 @@ pub fn is_sample_account(id: &str) -> bool {
     id.starts_with(SAMPLE_ACCOUNT_ID_PREFIX)
 }
 
+/// アカウントの行の操作（PAT の更新・削除・リポジトリの選択）で、ダイアログをどう開くか。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccountDialogTarget {
+    /// 見本のアカウントの行。本物の設定も外部も変えないので、ダイアログを開かない（何もしない）
+    Sample,
+    /// 設定に無いアカウント（知らせて、ダイアログを開かない）
+    NotFound,
+    /// 設定にあるアカウント。このアカウントのダイアログを開く
+    Account(Account),
+}
+
+/// `account_id` の行の操作で開くダイアログの対象を決める。
+pub fn account_dialog_target(github: &GithubSettings, account_id: &str) -> AccountDialogTarget {
+    if is_sample_account(account_id) {
+        return AccountDialogTarget::Sample;
+    }
+    match github.find_account(account_id) {
+        Some(account) => AccountDialogTarget::Account(account.clone()),
+        None => AccountDialogTarget::NotFound,
+    }
+}
+
 /// 設定の GitHub のアカウントの一覧に並べるアカウント。登録してあるアカウントの後ろに、
 /// `show_samples` なら見本のアカウントを足す。
 pub fn listed_accounts(github: &GithubSettings, show_samples: bool) -> Vec<Account> {
@@ -833,6 +855,28 @@ mod tests {
         assert!(!is_sample_account(&github.accounts[0].id));
         assert!(!is_sample_account("2f1c6a3e-0000-4000-8000-000000000000"));
         assert!(!is_sample_account(""));
+    }
+
+    #[test]
+    fn account_dialog_target_skips_samples_and_opens_registered_accounts() {
+        let github = settings_with_account();
+        // 見本の行の操作ではダイアログを開かない（見本を一覧に出していても、設定には無い）
+        for sample in sample_accounts() {
+            assert_eq!(
+                account_dialog_target(&github, &sample.id),
+                AccountDialogTarget::Sample
+            );
+        }
+        // ふつうのアカウントは、そのアカウントのダイアログを開く
+        assert_eq!(
+            account_dialog_target(&github, "id-alice"),
+            AccountDialogTarget::Account(github.accounts[0].clone())
+        );
+        // 設定に無いアカウントは開かない
+        assert_eq!(
+            account_dialog_target(&github, "id-unknown"),
+            AccountDialogTarget::NotFound
+        );
     }
 
     #[test]

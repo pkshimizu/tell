@@ -24,6 +24,10 @@ export component GithubSettings {
     property <int> interval-index: SettingsState.reload-interval-index;
     property <int> owner-index: -1;
 
+    // アカウントの行のアバターの大きさと、1 段目の間隔。2 段目の左端を名前の列にそろえるのにも使う
+    property <length> account-avatar-size: 56px;
+    property <length> account-spacing: 16px;
+
     property <SettingsDialog> dialog: SettingsState.dialog;
     changed dialog => {
         if root.dialog == SettingsDialog.update-token {
@@ -119,10 +123,10 @@ export component GithubSettings {
             spacing: 8px;
             // 1 段目。名前の列にアバターと削除のアイコンを除いた残りの幅をすべて渡す
             TRow {
-                spacing: 16px;
+                spacing: root.account-spacing;
                 TAvatar {
                     url: account.avatar-url;
-                    size: 56px;
+                    size: root.account-avatar-size;
                 }
 
                 VerticalLayout {
@@ -166,10 +170,10 @@ export component GithubSettings {
                 }
             }
 
-            // 2 段目。左端を名前の列の左端（アバター 56px + 間隔 16px）にそろえ、左から詰める。
+            // 2 段目。左端を名前の列の左端（アバター + 1 段目の間隔）にそろえ、左から詰める。
             // 有効期限の列とボタンは中身に合わせた幅にする（決まり 5）
             TRow {
-                padding-left: 56px + 16px;
+                padding-left: root.account-avatar-size + root.account-spacing;
                 spacing: 16px;
                 alignment: start;
                 VerticalLayout {

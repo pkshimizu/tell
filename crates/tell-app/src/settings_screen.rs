@@ -20,8 +20,9 @@ use tell_core::pull_request_list::Timestamp;
 use tell_core::pull_request_priority::AssessmentError;
 use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
 use tell_core::settings_screen::{
-    PickerStatus, PickerToggle, RepositoryPicker, RepositorySource, SettingsNotice,
-    format_expiration, is_sample_account, listed_accounts, normalize_token, other_error_detail,
+    AccountDialogTarget, PickerStatus, PickerToggle, RepositoryPicker, RepositorySource,
+    SettingsNotice, account_dialog_target, format_expiration, listed_accounts, normalize_token,
+    other_error_detail,
 };
 use tell_core::update::{UnsupportedReason, UpdateStatus, release_notes_version, should_check};
 
@@ -291,18 +292,19 @@ impl SettingsScreen {
     }
 
     fn open_dialog(&self, kind: DialogKind, account_id: &str) {
-        // 見本のアカウントの行の操作は、本物の設定も外部も変えない（何もしない）
-        if is_sample_account(account_id) {
-            return;
-        }
-        let Some(account) = self
+        let account = match self
             .shared
-            .read(|settings| settings.github.find_account(account_id).cloned())
-        else {
-            self.notify(&SettingsNotice::AccountNotFound {
-                id: account_id.to_owned(),
-            });
-            return;
+            .read(|settings| account_dialog_target(&settings.github, account_id))
+        {
+            AccountDialogTarget::Account(account) => account,
+            // 見本のアカウントの行の操作は、本物の設定も外部も変えない（何もしない）
+            AccountDialogTarget::Sample => return,
+            AccountDialogTarget::NotFound => {
+                self.notify(&SettingsNotice::AccountNotFound {
+                    id: account_id.to_owned(),
+                });
+                return;
+            }
         };
         self.state
             .borrow_mut()
@@ -913,6 +915,7 @@ fn update_card_of(status: &UpdateStatus) -> (UpdatePhase, String, f32, String) {
 mod tests {
     use slint::Model;
     use tell_core::settings::{NewAccount, OwnerInfo, Repository};
+    use tell_core::settings_screen::is_sample_account;
 
     use super::*;
 
