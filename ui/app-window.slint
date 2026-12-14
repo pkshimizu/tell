@@ -4,9 +4,8 @@ import { Theme, ThemeMode } from "theme.slint";
 import { AppState, Screen, ToastState, ToastKind, Messages } from "app-state.slint";
 import { TSideBar, TSideBarItem } from "components/side-bar.slint";
 import { IconKind } from "components/icon.slint";
-import { TDialog, TToast } from "components/feedback.slint";
+import { TDialog, TDialogActions, TToast } from "components/feedback.slint";
 import { TText, TextTone } from "components/text.slint";
-import { TButton, ButtonVariant } from "components/button.slint";
 import { TAboutSlint } from "components/about.slint";
 import { Actions, EditCommand, EditAction } from "components/actions.slint";
 import { AvatarImages } from "components/avatar.slint";
@@ -221,23 +220,14 @@ export component AppWindow inherits Window {
             wrap: word-wrap;
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            TButton {
-                text: @tr("Later");
-                variant: ButtonVariant.text;
-                clicked => {
-                    AppState.postpone-restart(AppState.ready-version);
-                }
+        TDialogActions {
+            cancel-text: @tr("Later");
+            confirm-text: @tr("Restart now");
+            cancelled => {
+                AppState.postpone-restart(AppState.ready-version);
             }
-
-            TButton {
-                text: @tr("Restart now");
-                variant: ButtonVariant.primary;
-                clicked => {
-                    AppState.restart-to-update();
-                }
+            confirmed => {
+                AppState.restart-to-update();
             }
         }
     }
@@ -261,14 +251,10 @@ export component AppWindow inherits Window {
             preferred-height: 160px;
         }
 
-        HorizontalLayout {
-            alignment: end;
-            TButton {
-                text: @tr("Close");
-                variant: ButtonVariant.primary;
-                clicked => {
-                    about-dialog.close();
-                }
+        TDialogActions {
+            cancel-text: @tr("Close");
+            cancelled => {
+                about-dialog.close();
             }
         }
     }

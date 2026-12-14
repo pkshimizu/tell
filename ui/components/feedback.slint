@@ -3,6 +3,7 @@ import { ProgressIndicator, Spinner } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { TIcon, IconKind } from "icon.slint";
 import { TRow } from "layout.slint";
+import { TButton, ButtonVariant } from "button.slint";
 
 // モーダルのダイアログ。ウィンドウ全体を幕で覆い、外側のクリックでは閉じない。
 // 中身は @children で渡す。開くときは show()、閉じるときは close() を呼ぶ。
@@ -191,6 +192,45 @@ export component TSpinner {
         width: root.size;
         height: root.size;
         indeterminate: true;
+    }
+}
+
+// ダイアログの下のボタンの行（CLAUDE.md の「そろえ方の決まり」8）。TDialog の最後の子に置く。
+// 右寄せで「スピナー → 取り消し → 実行」の順に並べ、縦の中央をそろえる。取り消し（キャンセル・あとで・
+// 閉じる）は枠の無い文字のボタン、実行は強調のボタン。confirm-text が空なら、取り消しだけを出す
+// （閉じるだけのダイアログ）。busy の間は、取り消しの左に処理中のスピナー（20px）を出す。
+export component TDialogActions {
+    in property <string> cancel-text;
+    in property <string> confirm-text;
+    // false なら、取り消しと実行の両方を押せなくする
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    callback cancelled();
+    callback confirmed();
+
+    TRow {
+        alignment: end;
+        spacing: 8px;
+        if root.busy: TSpinner {
+            size: 20px;
+        }
+        TButton {
+            text: root.cancel-text;
+            variant: ButtonVariant.text;
+            enabled: root.enabled;
+            clicked => {
+                root.cancelled();
+            }
+        }
+
+        if root.confirm-text != "": TButton {
+            text: root.confirm-text;
+            variant: ButtonVariant.primary;
+            enabled: root.enabled;
+            clicked => {
+                root.confirmed();
+            }
+        }
     }
 }
 

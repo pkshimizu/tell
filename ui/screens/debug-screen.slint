@@ -8,7 +8,7 @@ import { IconKind } from "../components/icon.slint";
 import { TLink } from "../components/link.slint";
 import { TAvatar } from "../components/avatar.slint";
 import { TTextField, TSelect, TCheckBox, TRadioGroup, TSwitch } from "../components/form.slint";
-import { TDialog, TToast, ToastSeverity, TLinearProgress, TSpinner } from "../components/feedback.slint";
+import { TDialog, TDialogActions, TToast, ToastSeverity, TLinearProgress, TSpinner } from "../components/feedback.slint";
 import { TTooltip } from "../components/tooltip.slint";
 import { Actions } from "../components/actions.slint";
 import { ThemeMode } from "../theme.slint";
@@ -464,23 +464,14 @@ export component DebugScreen inherits Surface {
             label: "Input in a dialog";
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            TButton {
-                text: "Cancel";
-                variant: ButtonVariant.text;
-                clicked => {
-                    sample-dialog.close();
-                }
+        TDialogActions {
+            cancel-text: "Cancel";
+            confirm-text: "OK";
+            cancelled => {
+                sample-dialog.close();
             }
-
-            TButton {
-                text: "OK";
-                variant: ButtonVariant.primary;
-                clicked => {
-                    sample-dialog.close();
-                }
+            confirmed => {
+                sample-dialog.close();
             }
         }
     }

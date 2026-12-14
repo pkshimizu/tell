@@ -4,7 +4,7 @@ import { TScrollView, TDivider } from "../../components/surface.slint";
 import { TText, TextVariant, TextTone } from "../../components/text.slint";
 import { TTextField, TSelect } from "../../components/form.slint";
 import { TButton, TIconButton, ButtonVariant } from "../../components/button.slint";
-import { TDialog, TSpinner } from "../../components/feedback.slint";
+import { TDialog, TDialogActions, TSpinner } from "../../components/feedback.slint";
 import { TLink } from "../../components/link.slint";
 import { TAvatar } from "../../components/avatar.slint";
 import { TIcon, IconKind } from "../../components/icon.slint";
@@ -250,28 +250,16 @@ export component GithubSettings {
             }
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            if SettingsState.dialog-processing: TSpinner {
-                size: 20px;
+        TDialogActions {
+            cancel-text: @tr("Cancel");
+            confirm-text: @tr("Update");
+            enabled: !SettingsState.dialog-processing;
+            busy: SettingsState.dialog-processing;
+            cancelled => {
+                SettingsState.close-dialog();
             }
-            TButton {
-                text: @tr("Cancel");
-                variant: ButtonVariant.text;
-                enabled: !SettingsState.dialog-processing;
-                clicked => {
-                    SettingsState.close-dialog();
-                }
-            }
-
-            TButton {
-                text: @tr("Update");
-                variant: ButtonVariant.primary;
-                enabled: !SettingsState.dialog-processing;
-                clicked => {
-                    root.update-token();
-                }
+            confirmed => {
+                root.update-token();
             }
         }
     }
@@ -297,23 +285,14 @@ export component GithubSettings {
             wrap: word-wrap;
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            TButton {
-                text: @tr("Cancel");
-                variant: ButtonVariant.text;
-                clicked => {
-                    SettingsState.close-dialog();
-                }
+        TDialogActions {
+            cancel-text: @tr("Cancel");
+            confirm-text: @tr("Delete");
+            cancelled => {
+                SettingsState.close-dialog();
             }
-
-            TButton {
-                text: @tr("Delete");
-                variant: ButtonVariant.primary;
-                clicked => {
-                    SettingsState.delete-account();
-                }
+            confirmed => {
+                SettingsState.delete-account();
             }
         }
     }
@@ -395,14 +374,10 @@ export component GithubSettings {
             }
         }
 
-        HorizontalLayout {
-            alignment: end;
-            TButton {
-                text: @tr("Close");
-                variant: ButtonVariant.text;
-                clicked => {
-                    SettingsState.close-dialog();
-                }
+        TDialogActions {
+            cancel-text: @tr("Close");
+            cancelled => {
+                SettingsState.close-dialog();
             }
         }
     }

@@ -6,7 +6,7 @@ import { TText, TextVariant, TextTone } from "../components/text.slint";
 import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
 import { TIcon, IconKind } from "../components/icon.slint";
 import { TCheckBox, TSelect, TTextField } from "../components/form.slint";
-import { TAlert, TDialog, TProgressBelow, TSpinner, ToastSeverity } from "../components/feedback.slint";
+import { TAlert, TDialog, TDialogActions, TProgressBelow, TSpinner, ToastSeverity } from "../components/feedback.slint";
 import { TRow, TWrapRow } from "../components/layout.slint";
 import { PullRequests, PullRequestTexts, ListContent } from "home/pull-requests-state.slint";
 import { PullRequestListRow } from "home/pull-request-card.slint";
@@ -247,24 +247,15 @@ export component HomeScreen inherits Surface {
             }
         }
 
-        HorizontalLayout {
-            alignment: end;
-            spacing: 8px;
-            TButton {
-                text: @tr("Cancel");
-                enabled: !PullRequests.token-processing;
-                clicked => {
-                    PullRequests.cancel-token();
-                }
+        TDialogActions {
+            cancel-text: @tr("Cancel");
+            confirm-text: @tr("Update Token");
+            enabled: !PullRequests.token-processing;
+            cancelled => {
+                PullRequests.cancel-token();
             }
-
-            TButton {
-                text: @tr("Update Token");
-                variant: ButtonVariant.primary;
-                enabled: !PullRequests.token-processing;
-                clicked => {
-                    root.submit-token();
-                }
+            confirmed => {
+                root.submit-token();
             }
         }
     }
