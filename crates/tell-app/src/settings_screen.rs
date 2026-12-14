@@ -20,8 +20,9 @@ use tell_core::pull_request_list::Timestamp;
 use tell_core::pull_request_priority::AssessmentError;
 use tell_core::settings::{Account, GithubSettings, ReloadInterval, Settings};
 use tell_core::settings_screen::{
-    PickerStatus, PickerToggle, RepositoryPicker, RepositorySource, SettingsNotice,
-    format_expiration, normalize_token, other_error_detail,
+    AccountDialogTarget, PickerStatus, PickerToggle, RepositoryPicker, RepositorySource,
+    SettingsNotice, account_dialog_target, format_expiration, listed_accounts, normalize_token,
+    other_error_detail,
 };
 use tell_core::update::{UnsupportedReason, UpdateStatus, release_notes_version, should_check};
 
@@ -32,8 +33,8 @@ use crate::language;
 use crate::settings_actions;
 use crate::shared_settings::SharedSettings;
 use crate::{
-    AccountItem, AppWindow, RegisteredRepositoryItem, RepositoryChoice, RepositoryListStatus,
-    SettingsDialog, SettingsState, ToastKind, ToastState, UpdatePhase,
+    AccountItem, AppWindow, DebugState, RegisteredRepositoryItem, RepositoryChoice,
+    RepositoryListStatus, SettingsDialog, SettingsState, ToastKind, ToastState, UpdatePhase,
 };
 
 /// 開いているダイアログ。
@@ -59,6 +60,8 @@ struct ScreenState {
     registering: bool,
     /// ダイアログの操作（PAT の更新）を GitHub で確かめている
     dialog_processing: bool,
+    /// 開発版の Debug の画面で、長い名前のアカウントの見本を一覧に出しているか（保存しない）
+    show_sample_accounts: bool,
 }
 
 /// 画面の状態の移り変わり（Slint に依存しないので、ここでテストする）。
@@ -289,14 +292,19 @@ impl SettingsScreen {
     }
 
     fn open_dialog(&self, kind: DialogKind, account_id: &str) {
-        let Some(account) = self
+        let account = match self
             .shared
-            .read(|settings| settings.github.find_account(account_id).cloned())
-        else {
-            self.notify(&SettingsNotice::AccountNotFound {
-                id: account_id.to_owned(),
-            });
-            return;
+            .read(|settings| account_dialog_target(&settings.github, account_id))
+        {
+            AccountDialogTarget::Account(account) => account,
+            // 見本のアカウントの行の操作は、本物の設定も外部も変えない（何もしない）
+            AccountDialogTarget::Sample => return,
+            AccountDialogTarget::NotFound => {
+                self.notify(&SettingsNotice::AccountNotFound {
+                    id: account_id.to_owned(),
+                });
+                return;
+            }
         };
         self.state
             .borrow_mut()
@@ -550,8 +558,10 @@ impl SettingsScreen {
             i32::try_from(settings.pull_requests.reload_interval.index()).unwrap_or(2),
         );
         // 有効期限の書式は言語に合わせる（言語を変えると、ここが呼ばれて入れ直す）
+        let show_samples = self.state.borrow().show_sample_accounts;
         state.set_accounts(ModelRc::new(VecModel::from(account_items(
             settings,
+            show_samples,
             local_utc_offset,
             language::current(settings),
         ))));
@@ -565,6 +575,16 @@ impl SettingsScreen {
         } else {
             self.sync_picker();
         }
+    }
+
+    /// 開発版の Debug の画面の「長い名前のアカウントの見本を出す」。見本は一覧の表示だけで、設定にも
+    /// 資格情報の保存場所にも書き込まない。切ると見本が消え、もとの一覧に戻る。
+    pub fn show_sample_accounts(&self, enabled: bool) {
+        self.state.borrow_mut().show_sample_accounts = enabled;
+        if let Some(ui) = self.ui.upgrade() {
+            ui.global::<DebugState>().set_sample_accounts_shown(enabled);
+        }
+        self.sync_settings(&self.shared.get());
     }
 
     fn sync_dialog(&self) {
@@ -707,14 +727,15 @@ fn format_local_time(seconds: i64) -> Option<String> {
 }
 
 /// アカウントの一覧の行。
+///
+/// `show_samples` なら、登録してあるアカウントの後ろに見本のアカウントを足す（Debug の画面）。
 fn account_items(
     settings: &Settings,
+    show_samples: bool,
     utc_offset_of: impl Fn(Timestamp) -> i32 + Copy,
     language: Language,
 ) -> Vec<AccountItem> {
-    settings
-        .github
-        .accounts
+    listed_accounts(&settings.github, show_samples)
         .iter()
         .map(|account| {
             let repositories: Vec<RegisteredRepositoryItem> = account
@@ -894,6 +915,7 @@ fn update_card_of(status: &UpdateStatus) -> (UpdatePhase, String, f32, String) {
 mod tests {
     use slint::Model;
     use tell_core::settings::{NewAccount, OwnerInfo, Repository};
+    use tell_core::settings_screen::is_sample_account;
 
     use super::*;
 
@@ -1323,7 +1345,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let items = account_items(&settings, |_| 0, Language::Japanese);
+        let items = account_items(&settings, false, |_| 0, Language::Japanese);
         assert_eq!(items.len(), 1);
         let item = &items[0];
         assert_eq!(item.login, "alice");
@@ -1332,7 +1354,7 @@ mod tests {
         assert_eq!(item.expires, "2027/01/01 00:00:00");
         // 有効期限の書式は言語に合わせる
         assert_eq!(
-            account_items(&settings, |_| 0, Language::English)[0].expires,
+            account_items(&settings, false, |_| 0, Language::English)[0].expires,
             "Jan 1, 2027 00:00:00"
         );
         let repositories: Vec<_> = item
@@ -1342,6 +1364,28 @@ mod tests {
             .collect();
         // オーナーの登録順、オーナーの中はリポジトリの登録順
         assert_eq!(repositories, ["org/app", "org/api", "alice/blog"]);
+    }
+
+    #[test]
+    fn account_items_add_samples_only_when_shown() {
+        let settings = settings_with_account_a();
+        let logins = |show_samples: bool| -> Vec<String> {
+            account_items(&settings, show_samples, |_| 0, Language::Japanese)
+                .iter()
+                .map(|item| item.login.to_string())
+                .collect()
+        };
+        assert_eq!(logins(false), ["login-a"]);
+        let shown = account_items(&settings, true, |_| 0, Language::Japanese);
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[0].login, "login-a");
+        for sample in &shown[1..] {
+            assert!(is_sample_account(&sample.id));
+            // リンクは外部を開かない（URL が空）。有効期限に日付と時刻が出る
+            assert_eq!(sample.html_url, "");
+            assert_eq!(sample.expires, "2026/01/31 03:00:00");
+            assert_eq!(sample.repositories.row_count(), 0);
+        }
     }
 
     #[test]

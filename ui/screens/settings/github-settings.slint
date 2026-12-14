@@ -24,6 +24,10 @@ export component GithubSettings {
     property <int> interval-index: SettingsState.reload-interval-index;
     property <int> owner-index: -1;
 
+    // アカウントの行のアバターの大きさと、1 段目の間隔。2 段目の左端を名前の列にそろえるのにも使う
+    property <length> account-avatar-size: 56px;
+    property <length> account-spacing: 16px;
+
     property <SettingsDialog> dialog: SettingsState.dialog;
     changed dialog => {
         if root.dialog == SettingsDialog.update-token {
@@ -113,14 +117,16 @@ export component GithubSettings {
             }
         }
 
+        // アカウントごとに 2 段で並べる（仕様 B-3）。1 段目はアバター・名前の列・削除のアイコン、
+        // 2 段目は有効期限の列と 2 つのボタン。最小の幅でも名前の列に幅が残るようにする
         for account in SettingsState.accounts: VerticalLayout {
             spacing: 8px;
-            // 有効期限とボタンは中身に合わせた幅にし、名前の列に残りの幅を渡す（決まり 5）
+            // 1 段目。名前の列にアバターと削除のアイコンを除いた残りの幅をすべて渡す
             TRow {
-                spacing: 16px;
+                spacing: root.account-spacing;
                 TAvatar {
                     url: account.avatar-url;
-                    size: 56px;
+                    size: root.account-avatar-size;
                 }
 
                 VerticalLayout {
@@ -155,8 +161,22 @@ export component GithubSettings {
                     }
                 }
 
+                TIconButton {
+                    icon: IconKind.delete;
+                    tooltip: @tr("Delete");
+                    clicked => {
+                        SettingsState.open-delete-account(account.id);
+                    }
+                }
+            }
+
+            // 2 段目。左端を名前の列の左端（アバター + 1 段目の間隔）にそろえ、左から詰める。
+            // 有効期限の列とボタンは中身に合わせた幅にする（決まり 5）
+            TRow {
+                padding-left: root.account-avatar-size + root.account-spacing;
+                spacing: 16px;
+                alignment: start;
                 VerticalLayout {
-                    horizontal-stretch: 0;
                     TText {
                         text: @tr("Expires date");
                         variant: TextVariant.caption;
@@ -168,25 +188,20 @@ export component GithubSettings {
                     }
                 }
 
-                TButton {
-                    text: @tr("Update Token");
-                    clicked => {
-                        SettingsState.open-update-token(account.id);
+                TRow {
+                    spacing: 8px;
+                    TButton {
+                        text: @tr("Update Token");
+                        clicked => {
+                            SettingsState.open-update-token(account.id);
+                        }
                     }
-                }
 
-                TButton {
-                    text: @tr("Repositories");
-                    clicked => {
-                        SettingsState.open-repositories(account.id);
-                    }
-                }
-
-                TIconButton {
-                    icon: IconKind.delete;
-                    tooltip: @tr("Delete");
-                    clicked => {
-                        SettingsState.open-delete-account(account.id);
+                    TButton {
+                        text: @tr("Repositories");
+                        clicked => {
+                            SettingsState.open-repositories(account.id);
+                        }
                     }
                 }
             }

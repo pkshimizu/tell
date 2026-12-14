@@ -7,6 +7,8 @@ export global DebugState {
     in property <string> settings-path;
     // 更新の準備ができた状態にしているか（サイドバーの Update と再起動のダイアログを確かめるため）
     in property <bool> update-ready-simulated;
+    // 設定の GitHub に、長い名前のアカウントの見本を出しているか（最小の幅で名前が読めるかを確かめるため）
+    in property <bool> sample-accounts-shown;
 
     // 中身を読み直す
     callback reload-store();
@@ -14,4 +16,6 @@ export global DebugState {
     callback open-settings-folder();
     // 更新の準備ができた状態にする / やめる。この状態の Restart now は再起動しない
     callback simulate-update-ready(enabled: bool);
+    // 長い名前のアカウントの見本を出す / 消す。見本は表示だけで、保存しない
+    callback show-sample-accounts(enabled: bool);
 }

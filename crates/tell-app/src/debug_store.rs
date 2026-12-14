@@ -17,6 +17,7 @@ use slint::winit_030::winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKe
 use tell_core::debug_store::{KeyModifiers, is_debug_store_shortcut, settings_json};
 use tell_core::view_state::ViewEvent;
 
+use crate::settings_screen::SettingsScreen;
 use crate::shared_settings::SharedSettings;
 use crate::store::Store;
 use crate::system::show_toast;
@@ -76,6 +77,18 @@ pub fn install_update_simulation(ui: &AppWindow, store: &Rc<Store>) {
                 store.dispatch(ViewEvent::SimulateUpdateReady {
                     version: enabled.then(|| env!("CARGO_PKG_VERSION").to_owned()),
                 });
+            }
+        });
+}
+
+/// Debug の画面の「長い名前のアカウントの見本を出す」を設定の画面につなぐ。開発ビルドのときだけ呼ぶ。
+/// 見本は設定の画面の表示だけで、設定・資格情報の保存場所・PR の取得には触らない。
+pub fn install_sample_accounts(ui: &AppWindow, settings_screen: &Rc<SettingsScreen>) {
+    let weak_screen = Rc::downgrade(settings_screen);
+    ui.global::<DebugState>()
+        .on_show_sample_accounts(move |enabled| {
+            if let Some(screen) = weak_screen.upgrade() {
+                screen.show_sample_accounts(enabled);
             }
         });
 }
