@@ -9,7 +9,7 @@ import { TIcon, IconKind } from "../../components/icon.slint";
 import { TIconButton } from "../../components/button.slint";
 import { TAvatar } from "../../components/avatar.slint";
 import { TBranchArrow } from "../../components/branch-arrow.slint";
-import { TWrapRow, TTreeRow } from "../../components/layout.slint";
+import { TRow, TWrapRow, TTreeRow } from "../../components/layout.slint";
 import { Actions } from "../../components/actions.slint";
 import { TBadge } from "../../components/badge.slint";
 import { TTooltip } from "../../components/tooltip.slint";
@@ -28,7 +28,7 @@ import {
 component UserLink {
     in property <UserData> user;
 
-    HorizontalLayout {
+    TRow {
         spacing: 8px;
         alignment: start;
         TAvatar {
@@ -86,45 +86,45 @@ export component PullRequestCard inherits TBox {
         VerticalLayout {
             horizontal-stretch: 1;
             min-width: 0px;
-            alignment: center;
+            // 3 列とも上から詰め、列の頭（タイトルの行・「作成者」・「レビュアー」）の高さをそろえる（C-4）
+            alignment: start;
             spacing: 4px;
 
-            HorizontalLayout {
+            TRow {
                 spacing: 4px;
                 alignment: start;
-                if root.item.assessed: VerticalLayout {
-                    alignment: center;
-                    TTooltip {
-                        tooltip: root.item.assessment-reason;
-                        HorizontalLayout {
-                            spacing: 4px;
-                            if root.item.urgent: TBadge {
-                                text: @tr("Urgent");
-                                tone: TextTone.error;
-                            }
-                            TBadge {
-                                text: root.item.priority == PriorityKind.high ? @tr("High priority")
-                                    : root.item.priority == PriorityKind.medium ? @tr("Medium priority")
-                                    : @tr("Low priority");
-                                tone: root.item.priority == PriorityKind.high ? TextTone.warning
-                                    : root.item.priority == PriorityKind.medium ? TextTone.info
-                                    : TextTone.secondary;
-                            }
+                if root.item.assessed: TTooltip {
+                    tooltip: root.item.assessment-reason;
+                    TRow {
+                        spacing: 4px;
+                        if root.item.urgent: TBadge {
+                            text: @tr("Urgent");
+                            tone: TextTone.error;
+                        }
+                        TBadge {
+                            text: root.item.priority == PriorityKind.high ? @tr("High priority")
+                                : root.item.priority == PriorityKind.medium ? @tr("Medium priority")
+                                : @tr("Low priority");
+                            tone: root.item.priority == PriorityKind.high ? TextTone.warning
+                                : root.item.priority == PriorityKind.medium ? TextTone.info
+                                : TextTone.secondary;
                         }
                     }
                 }
 
-                if root.item.is-draft: VerticalLayout {
-                    alignment: center;
-                    TBadge {
-                        text: @tr("Draft");
-                    }
+                if root.item.is-draft: TBadge {
+                    text: @tr("Draft");
                 }
 
-                TLink {
+                // 省略されても全体を読めるよう、ツールチップを常に付ける（C-7）
+                TTooltip {
                     min-width: 0px;
-                    text: "#\{root.item.number} \{root.item.title}";
-                    url: root.item.url;
+                    tooltip: "#\{root.item.number} \{root.item.title}";
+                    TLink {
+                        min-width: 0px;
+                        text: "#\{root.item.number} \{root.item.title}";
+                        url: root.item.url;
+                    }
                 }
 
                 TIconButton {
@@ -143,7 +143,7 @@ export component PullRequestCard inherits TBox {
             }
 
             if root.item.checks.length > 0: TWrapRow {
-                for check in root.item.checks: HorizontalLayout {
+                for check in root.item.checks: TRow {
                     spacing: 4px;
                     CheckStatusIcon {
                         kind: check.icon;
@@ -156,7 +156,7 @@ export component PullRequestCard inherits TBox {
                 }
             }
 
-            HorizontalLayout {
+            TRow {
                 spacing: 8px;
                 alignment: start;
                 TText {
@@ -215,13 +215,13 @@ export component PullRequestCard inherits TBox {
                 variant: TextVariant.caption;
             }
 
-            for reviewer in root.item.reviewers: HorizontalLayout {
+            for reviewer in root.item.reviewers: TRow {
                 UserLink {
                     horizontal-stretch: 1;
                     user: reviewer.user;
                 }
 
-                HorizontalLayout {
+                TRow {
                     width: 64px;
                     spacing: 8px;
                     alignment: start;
@@ -243,7 +243,7 @@ export component PullRequestListRow {
     in property <ListRowData> item;
 
     VerticalLayout {
-        if root.item.is-heading: HorizontalLayout {
+        if root.item.is-heading: TRow {
             spacing: 8px;
             alignment: start;
             TAvatar {
