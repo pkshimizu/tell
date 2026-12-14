@@ -515,11 +515,13 @@ These are kept for later versions; update them when they change.
   answer the questionnaire again and update `site/privacy.html`.
 - **Screenshots**: App Store Connect accepts only the four 16:10 sizes in the table; other sizes,
   even larger ones, are not accepted. For 0.4.0, two screenshots were made at 2880×1800:
-  1. Run tell with the English UI, add an account and select `pkshimizu/tell`, so that the pull
-     request list shows the `[Demo] Stacked PR` pull requests as a tree.
+  1. Run tell with the English UI (open **Settings** with the gear icon in the sidebar, then
+     **General** → **Language** → **English**), add an account and select `pkshimizu/tell`, so
+     that the pull request list shows the `[Demo] Stacked PR` pull requests as a tree.
   2. Take the window without its shadow, once in the light theme and once in the dark theme:
      `screencapture -o -l <window ID> light.png` (`-o` leaves out the shadow; `-l` takes the window
-     with that ID).
+     with that ID). Without the window ID, run `screencapture -i -o light.png`, press the Space
+     bar to switch to the window selection and click the tell window.
   3. Put each window image in the center of a 2880×1800 background with the same blue gradient as
      the app icon (`#2196F3` → `#1976D2`).
   4. Upload them to **both** the English and the Japanese localizations of the version.
@@ -597,13 +599,15 @@ Personal Access Token. Please use this read-only token, made only for this revie
 
 <token>
 
-1. Launch tell, go to Settings > GitHub and add an account with the token above.
-2. Add the repository "pkshimizu/tell" to the account.
-3. The pull request list shows the "[Demo] Stacked PR" pull requests as a tree, with their review
-   status and CI results.
+1. Launch tell, click the gear icon (Settings) in the sidebar and open "GitHub". Paste the token
+   above into "Personal Access Token" and click "Register".
+2. Click "Repositories" for the registered account. In the dialog, select "pkshimizu" as the
+   "Organization", click "Add" for "tell" and click "Close".
+3. Click the home icon in the sidebar. The pull request list shows the "[Demo] Stacked PR" pull
+   requests as a tree, with their review status and CI results.
 
 The AI features (Settings > AI) are optional and need the user's own API key for an AI provider.
-No API key is provided for the review; the app works without them.
+No API key is provided for the review; the app works without the AI features.
 ```
 
 **If the review is rejected**, read the reasons in App Store Connect (the message from App Review).
