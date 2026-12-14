@@ -8,6 +8,8 @@ import { TDialog, TSpinner } from "../../components/feedback.slint";
 import { TLink } from "../../components/link.slint";
 import { TAvatar } from "../../components/avatar.slint";
 import { TIcon, IconKind } from "../../components/icon.slint";
+import { TRow } from "../../components/layout.slint";
+import { TTooltip } from "../../components/tooltip.slint";
 import { SettingsState, SettingsDialog, RepositoryListStatus } from "settings-state.slint";
 
 export component GithubSettings {
@@ -81,48 +83,40 @@ export component GithubSettings {
             }
         }
 
-        HorizontalLayout {
-            spacing: 16px;
-            TTextField {
-                horizontal-stretch: 1;
-                label: @tr("Personal Access Token");
-                placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
-                password: true;
+        // 登録ボタンと登録中のスピナーは入力欄の子に置き、入力の枠の縦の中央にそろえる（決まり 2）
+        TTextField {
+            label: @tr("Personal Access Token");
+            placeholder: "ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+            password: true;
+            enabled: !SettingsState.registering;
+            text <=> root.register-token;
+            error: SettingsState.register-token-missing;
+            helper-text: SettingsState.register-token-missing ? @tr("GitHub Personal Access Token is a required field") : "";
+            edited => {
+                SettingsState.register-token-missing = false;
+            }
+            accepted => {
+                root.register();
+            }
+
+            TButton {
+                text: @tr("Register");
+                variant: ButtonVariant.primary;
                 enabled: !SettingsState.registering;
-                text <=> root.register-token;
-                error: SettingsState.register-token-missing;
-                helper-text: SettingsState.register-token-missing ? @tr("GitHub Personal Access Token is a required field") : "";
-                edited => {
-                    SettingsState.register-token-missing = false;
-                }
-                accepted => {
+                clicked => {
                     root.register();
                 }
             }
 
-            VerticalLayout {
-                alignment: center;
-                HorizontalLayout {
-                    spacing: 8px;
-                    TButton {
-                        text: @tr("Register");
-                        variant: ButtonVariant.primary;
-                        enabled: !SettingsState.registering;
-                        clicked => {
-                            root.register();
-                        }
-                    }
-
-                    if SettingsState.registering: TSpinner {
-                        size: 20px;
-                    }
-                }
+            if SettingsState.registering: TSpinner {
+                size: 20px;
             }
         }
 
         for account in SettingsState.accounts: VerticalLayout {
             spacing: 8px;
-            HorizontalLayout {
+            // 有効期限とボタンは中身に合わせた幅にし、名前の列に残りの幅を渡す（決まり 5）
+            TRow {
                 spacing: 16px;
                 TAvatar {
                     url: account.avatar-url;
@@ -131,23 +125,42 @@ export component GithubSettings {
 
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    alignment: center;
-                    TLink {
-                        text: account.login;
-                        url: account.html-url;
-                        variant: TextVariant.subtitle;
+                    min-width: 0px;
+                    // 省略されても全体を読めるように、ツールチップを常に付ける（決まり 6）。
+                    // 押せる範囲とツールチップの範囲を文字の幅にとどめる
+                    HorizontalLayout {
+                        alignment: start;
+                        TTooltip {
+                            min-width: 0px;
+                            tooltip: account.login;
+                            TLink {
+                                min-width: 0px;
+                                text: account.login;
+                                url: account.html-url;
+                                variant: TextVariant.subtitle;
+                            }
+                        }
                     }
 
-                    if account.name != "": TText {
-                        text: account.name;
+                    if account.name != "": HorizontalLayout {
+                        alignment: start;
+                        TTooltip {
+                            min-width: 0px;
+                            tooltip: account.name;
+                            TText {
+                                min-width: 0px;
+                                text: account.name;
+                            }
+                        }
                     }
                 }
 
                 VerticalLayout {
-                    width: 160px;
-                    alignment: center;
+                    horizontal-stretch: 0;
                     TText {
                         text: @tr("Expires date");
+                        variant: TextVariant.caption;
+                        tone: TextTone.secondary;
                     }
 
                     TText {
@@ -155,45 +168,33 @@ export component GithubSettings {
                     }
                 }
 
-                VerticalLayout {
-                    width: 120px;
-                    alignment: center;
-                    TButton {
-                        text: @tr("Update Token");
-                        clicked => {
-                            SettingsState.open-update-token(account.id);
-                        }
+                TButton {
+                    text: @tr("Update Token");
+                    clicked => {
+                        SettingsState.open-update-token(account.id);
                     }
                 }
 
-                VerticalLayout {
-                    width: 120px;
-                    alignment: center;
-                    TButton {
-                        text: @tr("Repositories");
-                        clicked => {
-                            SettingsState.open-repositories(account.id);
-                        }
+                TButton {
+                    text: @tr("Repositories");
+                    clicked => {
+                        SettingsState.open-repositories(account.id);
                     }
                 }
 
-                VerticalLayout {
-                    alignment: center;
-                    TIconButton {
-                        icon: IconKind.delete;
-                        tooltip: @tr("Delete");
-                        clicked => {
-                            SettingsState.open-delete-account(account.id);
-                        }
+                TIconButton {
+                    icon: IconKind.delete;
+                    tooltip: @tr("Delete");
+                    clicked => {
+                        SettingsState.open-delete-account(account.id);
                     }
                 }
             }
 
-            for repository in account.repositories: HorizontalLayout {
+            for repository in account.repositories: TRow {
                 spacing: 4px;
                 alignment: start;
                 TIcon {
-                    y: (parent.height - self.height) / 2;
                     kind: IconKind.github;
                     size: 20px;
                 }
