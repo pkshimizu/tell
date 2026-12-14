@@ -127,6 +127,50 @@ pub fn format_expiration(
     })
 }
 
+/// 開発版の Debug の画面の「長い名前のアカウントの見本を出す」で足す、見本のアカウントの ID の頭。
+/// 本物のアカウントの ID は UUID なので重ならない。
+const SAMPLE_ACCOUNT_ID_PREFIX: &str = "debug-sample-";
+
+/// 見本のアカウント（ログイン名 20 文字と、日本語の全角 20 文字・英語 20 文字の名前）。最小の幅でも
+/// 省略されずに読めるかを確かめるための、表示だけのもの。設定にも資格情報の保存場所にも入れない。
+///
+/// プロフィールの URL は空にし、ログイン名のリンクを押しても外部を開かないようにする。有効期限には
+/// 日付と時刻が出るようにする。
+pub fn sample_accounts() -> Vec<Account> {
+    let sample = |suffix: &str, login: &str, name: &str| Account {
+        id: format!("{SAMPLE_ACCOUNT_ID_PREFIX}{suffix}"),
+        login: login.to_owned(),
+        name: Some(name.to_owned()),
+        html_url: String::new(),
+        avatar_url: None,
+        expired_at: Some("2026-01-31T03:00:00.000Z".to_owned()),
+        owners: Vec::new(),
+    };
+    vec![
+        sample(
+            "japanese",
+            "sample-login-name-ja",
+            "山田太郎の長い名前のアカウントの見本です",
+        ),
+        sample("english", "sample-login-name-en", "Long Sample Name Wxy"),
+    ]
+}
+
+/// 見本のアカウント（[`sample_accounts`]）の ID か。見本の行の操作は、本物の設定も外部も変えない。
+pub fn is_sample_account(id: &str) -> bool {
+    id.starts_with(SAMPLE_ACCOUNT_ID_PREFIX)
+}
+
+/// 設定の GitHub のアカウントの一覧に並べるアカウント。登録してあるアカウントの後ろに、
+/// `show_samples` なら見本のアカウントを足す。
+pub fn listed_accounts(github: &GithubSettings, show_samples: bool) -> Vec<Account> {
+    let mut accounts = github.accounts.clone();
+    if show_samples {
+        accounts.extend(sample_accounts());
+    }
+    accounts
+}
+
 /// リポジトリの一覧をどこから取るか（Electron 版の `GitHubService.getRepositories`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepositorySource {
@@ -740,5 +784,73 @@ mod tests {
         assert_eq!(filter_repositories(&repositories, "").len(), 2);
         assert_eq!(filter_repositories(&repositories, "  ").len(), 2);
         assert!(filter_repositories(&[], "a").is_empty());
+    }
+
+    #[test]
+    fn sample_accounts_have_long_names_and_expiration_with_time() {
+        let samples = sample_accounts();
+        assert_eq!(samples.len(), 2);
+        for sample in &samples {
+            // ログイン名は 20 文字の英数字とハイフン
+            assert_eq!(sample.login.chars().count(), 20, "{}", sample.login);
+            assert!(
+                sample
+                    .login
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-'),
+                "{}",
+                sample.login
+            );
+            // 名前は 20 文字
+            let name = sample.name.as_deref().unwrap();
+            assert_eq!(name.chars().count(), 20, "{name}");
+            // プロフィールを開かない（リンクの URL が空）。登録したリポジトリは無い
+            assert_eq!(sample.html_url, "");
+            assert!(sample.owners.is_empty());
+            // 有効期限に日付と時刻が出る
+            assert_eq!(
+                format_expiration(sample.expired_at.as_deref(), |_| 0, Language::Japanese)
+                    .as_deref(),
+                Some("2026/01/31 03:00:00")
+            );
+            assert!(is_sample_account(&sample.id));
+        }
+        // 日本語は全角の文字だけ、英語は半角の英字と空白だけ
+        let japanese = samples[0].name.as_deref().unwrap();
+        assert!(japanese.chars().all(|c| !c.is_ascii()), "{japanese}");
+        let english = samples[1].name.as_deref().unwrap();
+        assert!(
+            english.chars().all(|c| c.is_ascii_alphabetic() || c == ' '),
+            "{english}"
+        );
+        assert_ne!(samples[0].id, samples[1].id);
+        assert_ne!(samples[0].login, samples[1].login);
+    }
+
+    #[test]
+    fn registered_accounts_are_not_samples() {
+        let github = settings_with_account();
+        assert!(!is_sample_account(&github.accounts[0].id));
+        assert!(!is_sample_account("2f1c6a3e-0000-4000-8000-000000000000"));
+        assert!(!is_sample_account(""));
+    }
+
+    #[test]
+    fn listed_accounts_add_samples_after_registered_ones_only_when_shown() {
+        let github = settings_with_account();
+        let ids = |accounts: Vec<Account>| -> Vec<String> {
+            accounts.into_iter().map(|account| account.id).collect()
+        };
+        assert_eq!(ids(listed_accounts(&github, false)), ["id-alice"]);
+        let shown = ids(listed_accounts(&github, true));
+        assert_eq!(shown.len(), 3);
+        assert_eq!(shown[0], "id-alice");
+        assert!(shown[1..].iter().all(|id| is_sample_account(id)));
+        // 見本を出しても、設定のアカウントは変わらない
+        assert_eq!(github, settings_with_account());
+        // 登録したアカウントが無くても、見本だけが出る
+        let empty = GithubSettings::default();
+        assert!(listed_accounts(&empty, false).is_empty());
+        assert_eq!(listed_accounts(&empty, true).len(), 2);
     }
 }

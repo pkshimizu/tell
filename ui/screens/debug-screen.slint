@@ -122,6 +122,28 @@ export component DebugScreen inherits Surface {
         }
 
         TText {
+            text: "Settings";
+            variant: TextVariant.title;
+        }
+
+        TCard {
+            TSwitch {
+                text: "Show sample accounts with long names";
+                checked: DebugState.sample-accounts-shown;
+                toggled(checked) => {
+                    DebugState.show-sample-accounts(checked);
+                }
+            }
+
+            TText {
+                text: "Adds two sample accounts (20-character logins, with a 20-character Japanese name and a 20-character English name) to the GitHub settings. They are shown only; nothing is saved to settings.json or the credential store, and their links and buttons do nothing.";
+                variant: TextVariant.caption;
+                tone: TextTone.secondary;
+                wrap: word-wrap;
+            }
+        }
+
+        TText {
             text: "Components";
             variant: TextVariant.title;
         }

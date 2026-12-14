@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = BackgroundRuntime::new(Arc::new(SlintDispatcher))?;
     avatar::install(&ui, runtime.handle());
     system::install(&ui);
-    let _settings_screen = settings_screen::install(
+    let settings_screen = settings_screen::install(
         &ui,
         Rc::clone(&shared_settings),
         Arc::new(KeyringStore),
@@ -166,6 +166,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 設定の画面で PAT を更新したら、PR の一覧をすぐに取り直す
         pull_requests::refetch_after_token_update,
     );
+    if debug_enabled {
+        debug_store::install_sample_accounts(&ui, &settings_screen);
+    }
     let _ai_settings = ai_settings::install(
         &ui,
         Rc::clone(&shared_settings),
