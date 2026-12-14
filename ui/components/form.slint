@@ -3,9 +3,15 @@ import { CheckBox, ComboBox, LineEdit, Switch } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { EditCommand, EditAction } from "actions.slint";
 import { TText, TextTone, TextVariant } from "text.slint";
+import { InputHeight } from "input-height.slint";
+import { TRow } from "layout.slint";
 
 // 1 行の入力欄。password を true にすると伏せ字になる。
 // macOS の Edit メニュー（EditCommand）の操作は、最後にフォーカスした入力欄に届く。
+//
+// 子に置いたボタン（TButton）や処理中のスピナー（TSpinner）は、入力の枠の右に並び、縦の中央を入力の枠の
+// 縦の中央にそろえる（CLAUDE.md の「そろえ方の決まり」2）。ラベルや入力の下の説明・エラーの文が出ても、
+// 子の位置は入力の枠に合ったまま動かない。
 export component TTextField {
     in-out property <string> text;
     in property <string> label;
@@ -32,22 +38,27 @@ export component TTextField {
             tone: root.error ? TextTone.error : TextTone.secondary;
         }
 
-        edit := LineEdit {
-            text <=> root.text;
-            enabled: root.enabled;
-            placeholder-text: root.placeholder;
-            input-type: root.password ? InputType.password : InputType.text;
-            edited(value) => {
-                root.edited(value);
-            }
-            accepted(value) => {
-                root.accepted(value);
-            }
-            changed has-focus => {
-                if self.has-focus {
-                    EditCommand.target = root.edit-name;
+        TRow {
+            spacing: 8px;
+            edit := LineEdit {
+                text <=> root.text;
+                enabled: root.enabled;
+                placeholder-text: root.placeholder;
+                input-type: root.password ? InputType.password : InputType.text;
+                edited(value) => {
+                    root.edited(value);
+                }
+                accepted(value) => {
+                    root.accepted(value);
+                }
+                changed has-focus => {
+                    if self.has-focus {
+                        EditCommand.target = root.edit-name;
+                    }
                 }
             }
+
+            @children
         }
 
         if root.helper-text != "": TText {
@@ -88,6 +99,7 @@ export component TTextField {
 }
 
 // セレクト（選択肢から 1 つ選ぶ）。
+// 高さは 1 行の入力欄と同じ（InputHeight）。並べた行が高くても引きのばさず、縦の中央に置く。
 export component TSelect {
     in property <[string]> model;
     in-out property <int> current-index;
@@ -97,18 +109,24 @@ export component TSelect {
 
     VerticalLayout {
         spacing: 4px;
+        alignment: center;
         if root.label != "": TText {
             text: root.label;
             variant: TextVariant.caption;
             tone: TextTone.secondary;
         }
 
-        ComboBox {
-            model: root.model;
-            enabled: root.enabled;
-            current-index <=> root.current-index;
-            selected => {
-                root.selected(self.current-index);
+        TRow {
+            input-height := InputHeight { }
+
+            ComboBox {
+                height: input-height.value;
+                model: root.model;
+                enabled: root.enabled;
+                current-index <=> root.current-index;
+                selected => {
+                    root.selected(self.current-index);
+                }
             }
         }
     }
@@ -174,11 +192,10 @@ export component TRadioGroup {
             property <bool> checked: index == root.current-index;
             height: 24px;
 
-            HorizontalLayout {
+            TRow {
                 spacing: 8px;
                 alignment: start;
                 Rectangle {
-                    y: (parent.height - self.height) / 2;
                     width: 18px;
                     height: 18px;
                     border-radius: 9px;

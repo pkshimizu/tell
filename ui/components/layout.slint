@@ -1,6 +1,16 @@
 // 並べ方の部品。
 import { Theme } from "../theme.slint";
 
+// 横に並べ、背の低い要素（アイコン・アバター・アイコンボタン・バッジ・スピナー・文字）を行の縦の中央に置く
+// （CLAUDE.md の「そろえ方の決まり」1）。HorizontalLayout は既定で背の低い要素を上端に置くので、1 行に
+// 並べるときはこれを使い、子に y を書いて中央に寄せない。
+//
+// 子は行の高さに引きのばさず、それぞれの高さのまま中央に置く。行の高さは、いちばん背の高い子で決まる。
+// 上からそろえたい子（複数行の列など）には cross-axis-self-alignment: start を付ける。
+export component TRow inherits HorizontalLayout {
+    cross-axis-alignment: center;
+}
+
 // 横に並べ、入りきらなければ次の行に折り返す（CSS の flex-wrap: wrap）。
 export component TWrapRow {
     in property <length> row-spacing: 4px;
