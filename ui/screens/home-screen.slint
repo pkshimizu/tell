@@ -6,7 +6,8 @@ import { TText, TextVariant, TextTone } from "../components/text.slint";
 import { TButton, TIconButton, ButtonVariant } from "../components/button.slint";
 import { TIcon, IconKind } from "../components/icon.slint";
 import { TCheckBox, TSelect, TTextField } from "../components/form.slint";
-import { TAlert, TDialog, TLinearProgress, TSpinner, ToastSeverity } from "../components/feedback.slint";
+import { TAlert, TDialog, TProgressBelow, TSpinner, ToastSeverity } from "../components/feedback.slint";
+import { TRow, TWrapRow } from "../components/layout.slint";
 import { PullRequests, PullRequestTexts, ListContent } from "home/pull-requests-state.slint";
 import { PullRequestListRow } from "home/pull-request-card.slint";
 
@@ -53,15 +54,19 @@ export component HomeScreen inherits Surface {
         height: root.height;
         content-spacing: 8px;
 
-        HorizontalLayout {
-            spacing: 16px;
-            HorizontalLayout {
+        // 見出しと右側の操作。1 行に入りきらないときは、操作をまとめて次の行に送る（仕様の C-3）。
+        // 2 つの塊はどちらも伸びる（alignment: stretch）ので、1 行のときは見出しが左・操作が右に分かれ、2 段のときは操作の塊が
+        // 行の幅いっぱいになり、中で右に寄る。見出しの塊は文字の幅より狭くならないので、「…」で省略しない。
+        TWrapRow {
+            alignment: LayoutAlignment.stretch;
+            column-spacing: 16px;
+            row-spacing: 8px;
+            TRow {
                 spacing: 8px;
                 alignment: start;
                 horizontal-stretch: 1;
                 TIcon {
                     kind: IconKind.github;
-                    y: (parent.height - self.height) / 2;
                 }
 
                 TText {
@@ -74,59 +79,62 @@ export component HomeScreen inherits Surface {
                 }
             }
 
-            if PullRequests.content != ListContent.no-repositories: HorizontalLayout {
-                horizontal-stretch: 0;
-                spacing: 16px;
-                TCheckBox {
-                    text: @tr("Only my PRs");
-                    checked: PullRequests.only-mine;
-                    toggled(checked) => {
-                        PullRequests.set-only-mine(checked);
-                    }
+            // 操作の塊。中身（ボタン・セレクト）は横に伸びないので、左の空きを伸ばして右に寄せる
+            if PullRequests.content != ListContent.no-repositories: TRow {
+                horizontal-stretch: 1;
+                Rectangle {
+                    horizontal-stretch: 1;
                 }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    TSelect {
-                        horizontal-stretch: 0;
-                        model: [@tr("Created"), @tr("Updated"), @tr("Author")];
-                        current-index: PullRequests.sort-key-index;
-                        selected(index) => {
-                            PullRequests.select-sort(index, PullRequests.sort-order-index);
+                TRow {
+                    horizontal-stretch: 0;
+                    spacing: 16px;
+                    TCheckBox {
+                        text: @tr("Only my PRs");
+                        checked: PullRequests.only-mine;
+                        toggled(checked) => {
+                            PullRequests.set-only-mine(checked);
                         }
                     }
 
-                    TSelect {
-                        horizontal-stretch: 0;
-                        model: [@tr("Desc"), @tr("Asc")];
-                        current-index: PullRequests.sort-order-index;
-                        selected(index) => {
-                            PullRequests.select-sort(PullRequests.sort-key-index, index);
+                    TRow {
+                        spacing: 8px;
+                        TSelect {
+                            horizontal-stretch: 0;
+                            model: [@tr("Created"), @tr("Updated"), @tr("Author")];
+                            current-index: PullRequests.sort-key-index;
+                            selected(index) => {
+                                PullRequests.select-sort(index, PullRequests.sort-order-index);
+                            }
                         }
-                    }
-                }
 
-                VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-                    if !PullRequests.fetching: TIconButton {
-                        icon: IconKind.refresh;
-                        size: 24px;
-                        tooltip: @tr("Refresh");
-                        clicked => {
-                            PullRequests.refresh();
+                        TSelect {
+                            horizontal-stretch: 0;
+                            model: [@tr("Desc"), @tr("Asc")];
+                            current-index: PullRequests.sort-order-index;
+                            selected(index) => {
+                                PullRequests.select-sort(PullRequests.sort-key-index, index);
+                            }
                         }
                     }
-                    if PullRequests.fetching: HorizontalLayout {
-                        padding: 8px;
-                        TSpinner {
-                            size: 24px;
-                        }
-                    }
-                    TLinearProgress {
-                        width: 40px;
-                        height: 3px;
+
+                    // 進み具合の棒（次の自動の更新までの残り）はボタンの真下に描き、行の高さに入れない（仕様の C-2）
+                    TProgressBelow {
                         progress: PullRequests.remaining;
+                        if !PullRequests.fetching: TIconButton {
+                            icon: IconKind.refresh;
+                            size: 24px;
+                            tooltip: @tr("Refresh");
+                            clicked => {
+                                PullRequests.refresh();
+                            }
+                        }
+                        if PullRequests.fetching: HorizontalLayout {
+                            padding: 8px;
+                            TSpinner {
+                                size: 24px;
+                            }
+                        }
                     }
                 }
             }
