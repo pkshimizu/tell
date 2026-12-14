@@ -229,21 +229,3 @@ fn screens_do_not_center_vertically_by_hand() {
     }
     assert!(checked > 0, "ui/screens に .slint がありません");
 }
-
-/// PR の一覧のカード（ui/screens/home。#290 で直した）にも、手で縦の中央に寄せた行が無い。
-#[test]
-fn home_screens_do_not_center_vertically_by_hand() {
-    let home = ui_dir().join("screens").join("home");
-    let mut checked = 0;
-    for path in slint_files(&home) {
-        let source = std::fs::read_to_string(&path).expect("画面のファイルを読めません");
-        let lines = hand_centered_lines(&source);
-        assert!(
-            lines.is_empty(),
-            "{} の {lines:?} 行目で、y を書いて縦の中央に寄せています。TRow（ui/components/layout.slint）を使います",
-            path.display()
-        );
-        checked += 1;
-    }
-    assert!(checked > 0, "ui/screens/home に .slint がありません");
-}
