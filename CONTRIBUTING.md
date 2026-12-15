@@ -276,6 +276,7 @@ $ ADHOC=1 packaging/macos/mas/build-pkg.sh
 `packaging/macos/mas/check-private-api.sh` で確かめ、参照していれば止まる（#304。審査のガイドライン 2.5.1）。
 手元のビルドも同じスクリプトで確かめられる（例:
 `packaging/macos/mas/check-private-api.sh target/mas/tell.app/Contents/MacOS/tell`）。
+
 Release workflow（#183）は、`STAGE=app`（ビルドして署名していない `.app` を作る）と `STAGE=sign`
 （その `.app` を署名して `.pkg` にする）を別のジョブで実行し、`.pkg` を App Store Connect に上げる
 （「Release Process」）。
