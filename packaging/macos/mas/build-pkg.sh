@@ -4,7 +4,8 @@
 # GitHub Releases 向けのもの（packaging/macos/build-app.sh と pack.sh。Velopack）とは別に作る:
 #   1. `--no-default-features --features mas` で arm64 と x86_64 をビルドし、lipo で Universal にする
 #      （Velopack を入れない。入っていないことも確かめる）
-#   2. .app を組み立てる（Info.plist に MAS 用の項目を足す）
+#   2. .app を組み立てる（Info.plist に MAS 用の項目を足す）。実行ファイルが非公開 API を参照していない
+#      ことを check-private-api.sh で確かめる（#304）
 #   3. Provisioning Profile を Contents/embedded.provisionprofile に埋め込み、App Sandbox の entitlements
 #      （packaging/macos/mas/tell.entitlements）を付けて Apple Distribution の証明書で codesign する
 #   4. productbuild で .pkg を作り、Mac Installer Distribution の証明書で署名する
@@ -206,6 +207,8 @@ done
 if LC_ALL=C grep -aqE 'velopack-[0-9]+\.[0-9]+' "$EXECUTABLE"; then
   fail "実行ファイルに Velopack が入っています: $EXECUTABLE"
 fi
+# 非公開 API（CGS... など）を参照していると、App Store の審査で止まる（#304。両方のアーキテクチャを見る）
+"$REPO_ROOT/packaging/macos/mas/check-private-api.sh" "$EXECUTABLE"
 
 if [ "$STAGE" = app ]; then
   echo "==> できたもの: ${APP_DIR}（署名していない。STAGE=sign で署名して .pkg にする）"

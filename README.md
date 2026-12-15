@@ -256,6 +256,9 @@ tell is open source software licensed under the MIT License. See the LICENSE fil
 - Built with [Rust](https://www.rust-lang.org/) and [Slint](https://slint.dev) (used under the
   Slint Royalty-free License 2.0)
 - In-app updates powered by [Velopack](https://velopack.io)
+- Includes a modified copy of [winit](https://github.com/rust-windowing/winit) 0.30.13 (Apache License
+  2.0) in `third_party/winit`, with the macOS private API calls removed (see
+  `third_party/winit/TELL-PATCHES.md`)
 - Icons from [Material Design Icons](https://fonts.google.com/icons) (Apache License 2.0)
 - The bell in the app icon is from [Phosphor Icons](https://phosphoricons.com)
   (Copyright (c) 2023 Phosphor Icons, [MIT License](https://github.com/phosphor-icons/core/blob/main/LICENSE))
