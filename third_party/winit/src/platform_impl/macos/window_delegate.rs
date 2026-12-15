@@ -888,17 +888,12 @@ impl WindowDelegate {
     }
 
     pub fn set_blur(&self, blur: bool) {
-        // NOTE: in general we want to specify the blur radius, but the choice of 80
-        // should be a reasonable default.
-        let radius = if blur { 80 } else { 0 };
-        let window_number = unsafe { self.window().windowNumber() };
-        unsafe {
-            ffi::CGSSetWindowBackgroundBlurRadius(
-                ffi::CGSMainConnectionID(),
-                window_number,
-                radius,
-            );
-        }
+        // Modified by the tell project (https://github.com/pkshimizu/tell, issue #304):
+        // upstream implements this with the private APIs `CGSMainConnectionID` and
+        // `CGSSetWindowBackgroundBlurRadius`, which the Mac App Store rejects
+        // (App Review Guideline 2.5.1). tell does not use window blur, so this is a
+        // no-op and blur is not supported on macOS. See third_party/winit/TELL-PATCHES.md.
+        let _ = blur;
     }
 
     pub fn set_visible(&self, visible: bool) {

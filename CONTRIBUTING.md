@@ -271,6 +271,11 @@ $ ADHOC=1 packaging/macos/mas/build-pkg.sh
 
 証明書がキーチェーンに無いときは、署名の手前で止まる。Provisioning Profile（`*.provisionprofile`）は
 コミットしない（`.gitignore`）。ほかの環境変数はスクリプトの先頭のコメントにある。
+
+`.app` を組み立てたあと、実行ファイルが非公開 API（`_CGS*`・`_SLS*` のシンボル）を参照していないことを
+`packaging/macos/mas/check-private-api.sh` で確かめ、参照していれば止まる（#304。審査のガイドライン 2.5.1）。
+手元のビルドも同じスクリプトで確かめられる（例:
+`packaging/macos/mas/check-private-api.sh target/mas/tell.app/Contents/MacOS/tell`）。
 Release workflow（#183）は、`STAGE=app`（ビルドして署名していない `.app` を作る）と `STAGE=sign`
 （その `.app` を署名して `.pkg` にする）を別のジョブで実行し、`.pkg` を App Store Connect に上げる
 （「Release Process」）。
@@ -616,6 +621,12 @@ No API key is provided for the review; the app works without the AI features.
   `main` and make the next release (`patch`). Its run uploads a new build with a larger build number
   and the new version number. Set the App Store version's number to the new release, select the new
   build, test it with TestFlight and submit it again.
+  - **Non-public APIs (Guideline 2.5.1)**: 0.4.0 was rejected because winit (used by Slint)
+    referenced `_CGSSetWindowBackgroundBlurRadius` ([#304](https://github.com/pkshimizu/tell/issues/304)).
+    tell now uses a patched copy of winit (`third_party/winit`; see `third_party/winit/TELL-PATCHES.md`),
+    and `packaging/macos/mas/check-private-api.sh` fails the MAS build (CI and the Release workflow)
+    when the executable references `_CGS*` / `_SLS*` symbols. If App Review names another symbol, add
+    its pattern to that script and remove the reference.
 - **Rejected because of the metadata** (screenshots, description, URLs, etc.): fix the information
   in App Store Connect and submit the same build again. No new release is needed.
 - If the reviewer's point is unclear or seems mistaken, reply to the message in App Store Connect

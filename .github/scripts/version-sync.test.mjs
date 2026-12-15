@@ -25,6 +25,23 @@ describe('version sync', () => {
     }
   })
 
+  // winit は、非公開 API の参照を消した写し（third_party/winit。#304）を [patch.crates-io] で使う。
+  // Slint が要る winit の版を上げると、patch は警告だけを出して使われなくなり、registry の winit に戻る
+  it('Cargo.lock の winit が third_party/winit の写しを指し、版が写しと同じ', () => {
+    const entries = read('Cargo.lock')
+      .split(/\r?\n\[\[package\]\]\r?\n/)
+      .filter((entry) => /^name = "winit"$/m.test(entry))
+    expect(entries).toHaveLength(1)
+    const [winit] = entries
+    expect(winit).not.toMatch(/^source = /m)
+    expect(winit).not.toMatch(/^checksum = /m)
+    const patched = /^\[package\][^[]*?^version = "([^"]+)"/m.exec(
+      read('third_party/winit/Cargo.toml')
+    )?.[1]
+    expect(patched).toBeDefined()
+    expect(/^version = "([^"]+)"/m.exec(winit)?.[1]).toBe(patched)
+  })
+
   it('release.yml の VPK_VERSION が Cargo.lock の velopack と同じ', () => {
     const velopack = /^name = "velopack"\r?\nversion = "([^"]+)"/m.exec(read('Cargo.lock'))?.[1]
     const vpk = /^ {2}VPK_VERSION: (\S+)$/m.exec(read('.github/workflows/release.yml'))?.[1]

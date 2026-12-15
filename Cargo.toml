@@ -2,6 +2,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/tell-core", "crates/tell-app"]
+# winit の写し（#304。[patch.crates-io] で使う）はメンバーにしない。ワークスペースの中にあるパスの依存は
+# 自動でメンバーになり、cargo fmt --all や cargo clippy --workspace が winit まで見てしまうため
+exclude = ["third_party/winit"]
 
 # 版・edition などはここにまとめ、各クレートは `.workspace = true` で受け取る。
 # リリースの版の正はここの version（#221）。Prepare Release が上げ、Release workflow がこの版で出す。
@@ -50,6 +53,13 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 rusqlite_migration = "2.9"
 # アプリ内アップデート（#219）。#211 で確かめた版。tell-app の velopack のフィーチャーでだけ入れる
 velopack = "1.2.161"
+
+# Slint（i-slint-backend-winit）が使う winit を、手を入れた写しに差し替える（#304）。
+# winit の macOS の set_blur が非公開 API（CGSSetWindowBackgroundBlurRadius など）を参照し、Mac App Store の
+# 審査で止まるため。直した内容と、winit を上げるときの手順は third_party/winit/TELL-PATCHES.md にある。
+# Slint が要る winit の版を上げると、この patch は警告だけを出して使われなくなる（version-sync.test.mjs で確かめる）
+[patch.crates-io]
+winit = { path = "third_party/winit" }
 
 [workspace.lints.rust]
 # forbid にすると、slint-build が作るコードの allow(unsafe_code) と衝突してビルドできない

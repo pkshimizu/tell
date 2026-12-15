@@ -1,5 +1,11 @@
 // TODO: Upstream these
 
+// Modified by the tell project (https://github.com/pkshimizu/tell, issue #304):
+// removed the declarations of the private APIs `CGSMainConnectionID` and
+// `CGSSetWindowBackgroundBlurRadius` (and the imports only they used), because
+// the Mac App Store rejects binaries that reference non-public APIs
+// (App Review Guideline 2.5.1). See third_party/winit/TELL-PATCHES.md.
+
 #![allow(dead_code, non_snake_case, non_upper_case_globals)]
 
 use std::ffi::c_void;
@@ -10,8 +16,6 @@ use core_foundation::string::CFStringRef;
 use core_foundation::uuid::CFUUIDRef;
 use core_graphics::base::CGError;
 use core_graphics::display::{CGDirectDisplayID, CGDisplayConfigRef};
-use objc2::ffi::NSInteger;
-use objc2::runtime::AnyObject;
 
 pub type CGDisplayFadeInterval = f32;
 pub type CGDisplayReservationInterval = f32;
@@ -117,13 +121,9 @@ extern "C" {
     pub fn CGDisplayModeRetain(mode: CGDisplayModeRef);
     pub fn CGDisplayModeRelease(mode: CGDisplayModeRef);
 
-    // Wildly used private APIs; Apple uses them for their Terminal.app.
-    pub fn CGSMainConnectionID() -> *mut AnyObject;
-    pub fn CGSSetWindowBackgroundBlurRadius(
-        connection_id: *mut AnyObject,
-        window_id: NSInteger,
-        radius: i64,
-    ) -> i32;
+    // tell (#304): the private APIs `CGSMainConnectionID` and
+    // `CGSSetWindowBackgroundBlurRadius` were declared here. They are removed
+    // so that the Mac App Store build has no references to non-public APIs.
 }
 
 mod core_video {

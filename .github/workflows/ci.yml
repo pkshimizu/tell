@@ -112,6 +112,16 @@ jobs:
           PROFILE: dev
         run: packaging/macos/build-app.sh
 
+      # MAS 版の実行ファイルが非公開 API（CGS... など）を参照していないことを確かめる（#304）。
+      # 依存（winit など）を上げて参照が戻ったら、リリースの前に PR で気づけるようにする。
+      # Release workflow の build-mas も、build-pkg.sh の中で同じスクリプトを Universal の実行ファイルに使う
+      - name: Check private APIs (MAS features)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          cargo build --locked -p tell-app --no-default-features --features mas
+          packaging/macos/mas/check-private-api.sh target/debug/tell
+
       # build.rs が埋め込んだリソース（版・名前）を確かめる。アイコンは人が実機で確かめる
       - name: Check Windows resources
         if: runner.os == 'Windows'
